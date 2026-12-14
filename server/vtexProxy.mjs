@@ -26,6 +26,30 @@ const UA =
 const sessionCache = new Map()
 const SESSION_TTL_MS = 10 * 60 * 1000
 
+/** Cache corto de respuestas GET upstream (catálogo/PDP) por store+seller+path. */
+/** @type {Map<string, { status: number, headers: Record<string, string>, body: Buffer, ts: number }>} */
+const responseCache = new Map()
+const RESPONSE_CACHE_TTL_MS = 3 * 60 * 1000
+const RESPONSE_CACHE_MAX = 80
+
+function responseCacheGet(key) {
+  const hit = responseCache.get(key)
+  if (!hit) return null
+  if (Date.now() - hit.ts > RESPONSE_CACHE_TTL_MS) {
+    responseCache.delete(key)
+    return null
+  }
+  return hit
+}
+
+function responseCacheSet(key, value) {
+  responseCache.set(key, { ...value, ts: Date.now() })
+  if (responseCache.size <= RESPONSE_CACHE_MAX) return
+  const oldest = [...responseCache.entries()].sort((a, b) => a[1].ts - b[1].ts)
+  const drop = responseCache.size - RESPONSE_CACHE_MAX
+  for (let i = 0; i < drop; i++) responseCache.delete(oldest[i][0])
+}
+
 export function normalizePostalCode(cp) {
   return String(cp || '')
     .replace(/\D/g, '')
@@ -247,12 +271,36 @@ export async function forwardVtex(opts) {
 
   if (regionMeta.cookie) headers.set('Cookie', regionMeta.cookie)
 
+  const method = opts.method || 'GET'
+  const cacheableGet = method === 'GET' || method === 'HEAD'
+  const cacheKey = cacheableGet
+    ? [
+        opts.storeKey,
+        sellerId || '',
+        geo || '',
+        cp || '',
+        pathWithQuery,
+        opts.accept || '',
+      ].join('|')
+    : ''
+
+  if (cacheableGet) {
+    const cached = responseCacheGet(cacheKey)
+    if (cached) {
+      return {
+        status: cached.status,
+        headers: { ...cached.headers, 'x-niva-cache': 'HIT' },
+        body: cached.body,
+      }
+    }
+  }
+
   const init = {
-    method: opts.method || 'GET',
+    method,
     headers,
     redirect: 'follow',
   }
-  if (opts.body && opts.method && opts.method !== 'GET' && opts.method !== 'HEAD') {
+  if (opts.body && method !== 'GET' && method !== 'HEAD') {
     init.body = opts.body
     if (!headers.has('Content-Type')) {
       headers.set('Content-Type', 'application/json')
@@ -273,6 +321,11 @@ export async function forwardVtex(opts) {
   if (regionMeta.sellerId) outHeaders['x-niva-seller'] = regionMeta.sellerId
   if (regionMeta.sellers?.length) {
     outHeaders['x-niva-sellers'] = regionMeta.sellers.slice(0, 12).join(',')
+  }
+  outHeaders['x-niva-cache'] = 'MISS'
+
+  if (cacheableGet && status >= 200 && status < 400) {
+    responseCacheSet(cacheKey, { status, headers: outHeaders, body: buf })
   }
 
   return { status, headers: outHeaders, body: buf }

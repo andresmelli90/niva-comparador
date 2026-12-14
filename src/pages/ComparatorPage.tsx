@@ -1,8 +1,15 @@
-import { Download, ExternalLink, LoaderCircle, Search } from 'lucide-react'
+import { Download, ExternalLink, LoaderCircle, RefreshCw, Search } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { downloadCsv, matchedRowsToCsv } from '../lib/csv'
 import { matchProducts, matchStats, type MatchedRow } from '../lib/match'
+import {
+  buildSearchCacheKey,
+  cacheAgeLabel,
+  getSearchCache,
+  SEARCH_CACHE_TTL_MS,
+  setSearchCache,
+} from '../lib/searchCache'
 import { listAllSucursales, type Sucursal } from '../lib/stores'
 import {
   effectiveUnitPrice,
@@ -40,40 +47,40 @@ function readStoredSucursalIds(): { jumbo: string; changomas: string; vea: strin
   }
 }
 
-function StorePriceCell({
+function kindLabel(kind: MatchedRow['kind']) {
+  if (kind === 'ean') return 'EAN'
+  if (kind === 'nombre') return 'Nombre'
+  return 'Solo 1 tienda'
+}
+
+function kindBadgeClass(kind: MatchedRow['kind']) {
+  if (kind === 'ean') return 'bg-ok-soft text-ok'
+  if (kind === 'nombre') return 'bg-brand-soft text-brand-dark'
+  return 'bg-cream text-muted'
+}
+
+function StorePriceRow({
+  storeId,
   product,
   isBest,
   showName,
 }: {
+  storeId: StoreId
   product: StoreProduct | undefined
   isBest: boolean
   showName?: boolean
 }) {
+  const storeName = STORES[storeId].nombre
+
   if (!product) {
-    return <span className="text-muted">—</span>
-  }
-  if (!product.disponible) {
     return (
-      <div className="space-y-1">
-        {showName ? (
-          <p className="text-xs leading-snug text-muted">{product.nombre}</p>
-        ) : null}
-        <p className="text-xs font-semibold text-warn">Sin stock en tu zona</p>
-        {product.link ? (
-          <a
-            href={product.link}
-            target="_blank"
-            rel="noreferrer"
-            title="En la web elegí tu CP/zona para ver el mismo precio"
-            className="inline-flex items-center gap-1 text-xs font-semibold text-brand hover:underline"
-          >
-            Ver
-            <ExternalLink className="size-3.5" />
-          </a>
-        ) : null}
+      <div className="flex items-center justify-between gap-3 rounded-xl px-3 py-2.5">
+        <span className="text-sm font-semibold text-muted">{storeName}</span>
+        <span className="text-sm text-muted">—</span>
       </div>
     )
   }
+
   const effective = effectiveUnitPrice(product)
   const shelf = product.precio_ui
   const isFixedOffer =
@@ -90,57 +97,129 @@ function StorePriceCell({
     Math.abs(product.precio_por_unidad_si_aplicas_promo - shelf) > 0.5
 
   return (
-    <div className="space-y-1">
-      {showName ? (
-        <p className="text-xs leading-snug text-muted">{product.nombre}</p>
-      ) : null}
-      <p
-        className={
-          isBest
-            ? 'font-bold tabular-nums text-ok'
-            : 'font-semibold tabular-nums text-ink'
-        }
-      >
-        {formatArs(effective ?? shelf)}
-        {isBest ? ' ★' : ''}
-      </p>
-      {isFixedOffer ? (
-        <p className="text-xs font-semibold tabular-nums text-brand-dark">
-          antes {formatArs(product.precio_lista)} · {product.promo!.tipo}
-          {product.promo!.aproximado ? ' ~' : ''}
-        </p>
-      ) : isNxMPromo ? (
-        <p className="text-xs font-semibold tabular-nums text-brand-dark">
-          Llevando {product.promo!.minQty} · góndola {formatArs(shelf)} ·{' '}
-          {product.promo!.tipo}
-          {product.promo!.aproximado ? ' ~' : ''}
-        </p>
-      ) : product.promo ? (
-        <p className="text-xs font-semibold text-brand-dark">
-          {product.promo.tipo}
-          {product.promo.aproximado ? ' ~' : ''}
-        </p>
-      ) : null}
-      {product.link ? (
-        <a
-          href={product.link}
-          target="_blank"
-          rel="noreferrer"
-          title="En la web elegí tu CP/zona para ver el mismo precio"
-          className="inline-flex items-center gap-1 text-xs font-semibold text-brand hover:underline"
-        >
-          Ver
-          <ExternalLink className="size-3.5" />
-        </a>
-      ) : null}
+    <div
+      className={
+        isBest
+          ? 'rounded-xl border border-ok/25 bg-ok-soft/70 px-3 py-2.5'
+          : 'rounded-xl px-3 py-2.5'
+      }
+    >
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0 flex-1">
+          <p className="text-sm font-semibold text-ink">
+            {storeName}
+            {isBest ? <span className="text-ok"> ★</span> : null}
+          </p>
+          {showName ? (
+            <p className="mt-0.5 text-xs leading-snug text-muted">{product.nombre}</p>
+          ) : null}
+          {!product.disponible ? (
+            <p className="mt-1 text-xs font-semibold text-warn">Sin stock en tu zona</p>
+          ) : (
+            <>
+              {isFixedOffer ? (
+                <p className="mt-1 text-xs font-semibold tabular-nums text-brand-dark">
+                  antes {formatArs(product.precio_lista)} · {product.promo!.tipo}
+                  {product.promo!.aproximado ? ' ~' : ''}
+                </p>
+              ) : isNxMPromo ? (
+                <p className="mt-1 text-xs font-semibold tabular-nums text-brand-dark">
+                  Llevando {product.promo!.minQty} · góndola {formatArs(shelf)} ·{' '}
+                  {product.promo!.tipo}
+                  {product.promo!.aproximado ? ' ~' : ''}
+                </p>
+              ) : product.promo ? (
+                <p className="mt-1 text-xs font-semibold text-brand-dark">
+                  {product.promo.tipo}
+                  {product.promo.aproximado ? ' ~' : ''}
+                </p>
+              ) : null}
+            </>
+          )}
+        </div>
+        <div className="shrink-0 text-right">
+          {product.disponible ? (
+            <p
+              className={
+                isBest
+                  ? 'text-base font-bold tabular-nums text-ok'
+                  : 'text-base font-semibold tabular-nums text-ink'
+              }
+            >
+              {formatArs(effective ?? shelf)}
+            </p>
+          ) : (
+            <p className="text-sm font-semibold text-muted">Sin stock</p>
+          )}
+          {product.link ? (
+            <a
+              href={product.link}
+              target="_blank"
+              rel="noreferrer"
+              title="En la web elegí tu CP/zona para ver el mismo precio"
+              className="mt-1 inline-flex items-center gap-1 text-xs font-semibold text-brand hover:underline"
+            >
+              Ver
+              <ExternalLink className="size-3.5" />
+            </a>
+          ) : null}
+        </div>
+      </div>
     </div>
   )
 }
 
-function kindLabel(kind: MatchedRow['kind']) {
-  if (kind === 'ean') return 'EAN'
-  if (kind === 'nombre') return 'Nombre'
-  return 'Solo 1 tienda'
+function ComparisonCard({ row }: { row: MatchedRow }) {
+  const best = row.mejorTienda
+  const names = [
+    row.byStore.jumbo?.nombre,
+    row.byStore.changomas?.nombre,
+    row.byStore.vea?.nombre,
+  ]
+    .filter(Boolean)
+    .map((n) => n!.trim().toLowerCase())
+  const namesDiffer = names.length >= 2 && new Set(names).size > 1
+  const showBest = Boolean(best) && row.kind !== 'solo'
+
+  return (
+    <article className={panel('overflow-hidden')}>
+      <header className="border-b border-line px-4 py-3 sm:px-5">
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <h2 className="text-base font-semibold leading-snug text-ink sm:text-lg">
+              {row.nombre}
+            </h2>
+            <p className="mt-1 text-xs text-muted sm:text-sm">
+              {row.marca}
+              {row.ean ? ` · EAN ${row.ean}` : ''}
+            </p>
+          </div>
+          <span
+            className={`shrink-0 rounded-lg px-2 py-1 text-[11px] font-semibold uppercase tracking-wide ${kindBadgeClass(row.kind)}`}
+          >
+            {kindLabel(row.kind)}
+          </span>
+        </div>
+        {row.ahorro != null && row.ahorro > 0 && showBest ? (
+          <p className="mt-2 text-sm font-semibold text-ok">
+            Ahorrás {formatArs(row.ahorro)} eligiendo {STORES[best as StoreId].nombre}
+          </p>
+        ) : null}
+      </header>
+
+      <div className="divide-y divide-line/80 px-1.5 py-1.5 sm:px-2">
+        {(['jumbo', 'changomas', 'vea'] as StoreId[]).map((id) => (
+          <StorePriceRow
+            key={id}
+            storeId={id}
+            product={row.byStore[id]}
+            isBest={showBest && best === id}
+            showName={namesDiffer}
+          />
+        ))}
+      </div>
+    </article>
+  )
 }
 
 export function ComparatorPage() {
@@ -160,6 +239,8 @@ export function ComparatorPage() {
   const [items, setItems] = useState<StoreProduct[]>([])
   const [lastQuery, setLastQuery] = useState('')
   const [lastCp, setLastCp] = useState('')
+  /** Si hay resultados en cache: timestamp de cuando se guardaron. */
+  const [cacheSavedAt, setCacheSavedAt] = useState<number | null>(null)
   const [jumboStores, setJumboStores] = useState<Sucursal[]>([])
   const [changoStores, setChangoStores] = useState<Sucursal[]>([])
   const [veaStores, setVeaStores] = useState<Sucursal[]>([])
@@ -249,7 +330,7 @@ export function ComparatorPage() {
     }
   }
 
-  async function runSearch(q: string, signal?: AbortSignal) {
+  async function runSearch(q: string, signal?: AbortSignal, forceRefresh = false) {
     const trimmed = q.trim()
     if (!trimmed) {
       setError('Escribí un producto o marca para buscar.')
@@ -274,18 +355,17 @@ export function ComparatorPage() {
       /* ignore */
     }
 
-    abortRef.current?.abort()
-    const ac = new AbortController()
-    abortRef.current = ac
+    const cacheKey = buildSearchCacheKey({
+      query: trimmed,
+      limit: limitRef.current,
+      enrichPdp: enrichPdpRef.current,
+      jumboSeller: jumbo?.sellerIds[0],
+      changoSellers: chango?.sellerIds,
+      veaSeller: vea?.sellerIds[0],
+      jumboGeo: jumbo?.geoCoordinates,
+      veaGeo: vea?.geoCoordinates,
+    })
 
-    const onOuterAbort = () => ac.abort()
-    signal?.addEventListener('abort', onOuterAbort)
-    if (signal?.aborted) ac.abort()
-
-    setLoading(true)
-    setError(null)
-    setWarnings([])
-    setItems([])
     const nextParams: Record<string, string> = { q: trimmed }
     if (cp) nextParams.cp = cp
     setSearchParams(nextParams, { replace: true })
@@ -298,6 +378,40 @@ export function ComparatorPage() {
       if (!chango) warn.push('Sin sucursal Chango Más: se usa precio de zona/público.')
       if (!vea) warn.push('Sin sucursal Vea: se usa precio de zona/público.')
     }
+
+    if (!forceRefresh) {
+      const cached = getSearchCache(cacheKey)
+      if (cached) {
+        setItems(cached.items)
+        setLastQuery(trimmed)
+        setLastCp(cp)
+        setCacheSavedAt(cached.savedAt)
+        setError(
+          cached.items.length === 0
+            ? cached.errorMessages.length
+              ? cached.errorMessages.join(' · ')
+              : 'Sin resultados. Probá otro término.'
+            : null,
+        )
+        setWarnings([...warn, ...cached.errorMessages])
+        setLoading(false)
+        return
+      }
+    }
+
+    abortRef.current?.abort()
+    const ac = new AbortController()
+    abortRef.current = ac
+
+    const onOuterAbort = () => ac.abort()
+    signal?.addEventListener('abort', onOuterAbort)
+    if (signal?.aborted) ac.abort()
+
+    setLoading(true)
+    setError(null)
+    setWarnings([])
+    setCacheSavedAt(null)
+    setItems([])
 
     try {
       const result = await searchAllStores({
@@ -327,20 +441,23 @@ export function ComparatorPage() {
         signal: ac.signal,
       })
       if (ac.signal.aborted) return
+      const errorMessages = result.errors.map((e) => e.message)
+      const savedAt = Date.now()
+      setSearchCache(cacheKey, { items: result.items, errorMessages })
       setItems(result.items)
       setLastQuery(trimmed)
       setLastCp(cp)
-      setWarnings([...warn, ...result.errors.map((e) => e.message)])
+      setCacheSavedAt(savedAt)
+      setWarnings([...warn, ...errorMessages])
       if (result.items.length === 0) {
         setError(
-          result.errors.length
-            ? result.errors.map((e) => e.message).join(' · ')
-            : 'Sin resultados. Probá otro término.',
+          errorMessages.length ? errorMessages.join(' · ') : 'Sin resultados. Probá otro término.',
         )
       }
     } catch (err) {
       if (ac.signal.aborted || (err instanceof DOMException && err.name === 'AbortError')) return
       setItems([])
+      setCacheSavedAt(null)
       setError(err instanceof Error ? err.message : 'No se pudo buscar en las tiendas.')
     } finally {
       signal?.removeEventListener('abort', onOuterAbort)
@@ -561,27 +678,56 @@ export function ComparatorPage() {
         </div>
       </form>
 
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="text-sm text-muted">
-          {items.length > 0
-            ? `${stats.paired} cruces (${stats.byEan} EAN · ${stats.byNombre} nombre) · ${stats.solo} solo 1 tienda${
-                lastQuery ? ` · “${lastQuery}”` : ''
-              }${lastCp ? ` · CP ${lastCp}` : ''}${
-                selectedJumbo || selectedChango || selectedVea
-                  ? ` · ${[selectedJumbo?.nombre, selectedChango?.nombre, selectedVea?.nombre].filter(Boolean).join(' / ')}`
-                  : ' · sin sucursal'
-              }`
-            : 'Sin resultados todavía'}
-        </p>
-        <button
-          type="button"
-          className={btnGhost()}
-          disabled={!visible.length || loading}
-          onClick={handleExport}
-        >
-          <Download className="size-4" />
-          Exportar CSV
-        </button>
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+        <div className="min-w-0 space-y-1 text-sm text-muted">
+          {items.length > 0 ? (
+            <>
+              <p>
+                <span className="font-semibold text-ink">{stats.paired}</span> cruces
+                <span className="text-muted">
+                  {' '}
+                  ({stats.byEan} EAN · {stats.byNombre} nombre) · {stats.solo} solo 1 tienda
+                </span>
+              </p>
+              {(lastQuery || lastCp) && (
+                <p className="text-xs">
+                  {lastQuery ? `“${lastQuery}”` : ''}
+                  {lastQuery && lastCp ? ' · ' : ''}
+                  {lastCp ? `CP ${lastCp}` : ''}
+                </p>
+              )}
+              {cacheSavedAt != null && (
+                <p className="text-xs">
+                  Cache {cacheAgeLabel(cacheSavedAt)} · se renueva solo a los{' '}
+                  {Math.round(SEARCH_CACHE_TTL_MS / 60_000)} min o con Actualizar
+                </p>
+              )}
+            </>
+          ) : (
+            <p>Sin resultados todavía</p>
+          )}
+        </div>
+        <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row">
+          <button
+            type="button"
+            className={btnGhost('w-full sm:w-auto')}
+            disabled={!lastQuery || loading}
+            onClick={() => void runSearch(lastQuery || query, undefined, true)}
+            title="Vuelve a consultar las tiendas (ignora el cache)"
+          >
+            <RefreshCw className={`size-4 ${loading ? 'animate-spin' : ''}`} />
+            Actualizar
+          </button>
+          <button
+            type="button"
+            className={btnGhost('w-full sm:w-auto')}
+            disabled={!visible.length || loading}
+            onClick={handleExport}
+          >
+            <Download className="size-4" />
+            Exportar CSV
+          </button>
+        </div>
       </div>
 
       {error && (
@@ -596,111 +742,30 @@ export function ComparatorPage() {
         </div>
       )}
 
-      <div className={panel('overflow-hidden')}>
-        <div className="overflow-x-auto">
-          <table className="min-w-full text-left text-sm">
-            <thead className="border-b border-line bg-cream/50 text-xs font-semibold uppercase tracking-wide text-muted">
-              <tr>
-                <th className="px-4 py-3">Producto</th>
-                <th className="px-4 py-3">Match</th>
-                <th className="px-4 py-3">Jumbo</th>
-                <th className="px-4 py-3">Chango Más</th>
-                <th className="px-4 py-3">Vea</th>
-                <th className="px-4 py-3 text-right">Ahorro</th>
-              </tr>
-            </thead>
-            <tbody>
-              {loading && items.length === 0 && (
-                <tr>
-                  <td colSpan={6} className="px-4 py-10 text-center text-muted">
-                    <span className="inline-flex items-center gap-2">
-                      <LoaderCircle className="size-4 animate-spin" />
-                      Consultando Jumbo, Chango Más y Vea…
-                    </span>
-                  </td>
-                </tr>
-              )}
-              {!loading && visible.length === 0 && !error && (
-                <tr>
-                  <td colSpan={6} className="px-4 py-10 text-center text-muted">
-                    {items.length && onlyPaired
-                      ? 'No hubo cruces entre tiendas. Desactivá el filtro o ampliá la búsqueda.'
-                      : 'Buscá un producto para empezar.'}
-                  </td>
-                </tr>
-              )}
-              {visible.map((row) => {
-                const best = row.mejorTienda
-                const names = [
-                  row.byStore.jumbo?.nombre,
-                  row.byStore.changomas?.nombre,
-                  row.byStore.vea?.nombre,
-                ]
-                  .filter(Boolean)
-                  .map((n) => n!.trim().toLowerCase())
-                const namesDiffer = names.length >= 2 && new Set(names).size > 1
-                return (
-                  <tr key={row.id} className="border-b border-line/70 last:border-0">
-                    <td className="px-4 py-3 align-top">
-                      <p className="font-semibold text-ink">{row.nombre}</p>
-                      <p className="mt-0.5 text-xs text-muted">
-                        {row.marca}
-                        {row.ean ? ` · EAN ${row.ean}` : ''}
-                      </p>
-                    </td>
-                    <td className="px-4 py-3 align-top">
-                      <span
-                        className={
-                          row.kind === 'ean'
-                            ? 'inline-flex rounded-lg bg-ok-soft px-2 py-1 text-xs font-semibold text-ok'
-                            : row.kind === 'nombre'
-                              ? 'inline-flex rounded-lg bg-brand-soft px-2 py-1 text-xs font-semibold text-brand-dark'
-                              : 'inline-flex rounded-lg bg-cream px-2 py-1 text-xs font-semibold text-muted'
-                        }
-                      >
-                        {kindLabel(row.kind)}
-                      </span>
-                    </td>
-                    <td className="px-4 py-3 align-top">
-                      <StorePriceCell
-                        product={row.byStore.jumbo}
-                        isBest={best === 'jumbo' && row.kind !== 'solo'}
-                        showName={namesDiffer}
-                      />
-                    </td>
-                    <td className="px-4 py-3 align-top">
-                      <StorePriceCell
-                        product={row.byStore.changomas}
-                        isBest={best === 'changomas' && row.kind !== 'solo'}
-                        showName={namesDiffer}
-                      />
-                    </td>
-                    <td className="px-4 py-3 align-top">
-                      <StorePriceCell
-                        product={row.byStore.vea}
-                        isBest={best === 'vea' && row.kind !== 'solo'}
-                        showName={namesDiffer}
-                      />
-                    </td>
-                    <td className="px-4 py-3 align-top text-right">
-                      {row.ahorro != null && row.ahorro > 0 ? (
-                        <div>
-                          <p className="font-bold tabular-nums text-ok">{formatArs(row.ahorro)}</p>
-                          <p className="text-xs text-muted">
-                            mejor en {best ? STORES[best as StoreId].nombre : '—'}
-                          </p>
-                        </div>
-                      ) : (
-                        <span className="text-muted">—</span>
-                      )}
-                    </td>
-                  </tr>
-                )
-              })}
-            </tbody>
-          </table>
+      {loading && items.length === 0 && (
+        <div className={panel('px-4 py-12 text-center text-muted')}>
+          <span className="inline-flex items-center gap-2">
+            <LoaderCircle className="size-4 animate-spin" />
+            Consultando Jumbo, Chango Más y Vea…
+          </span>
         </div>
-      </div>
+      )}
+
+      {!loading && visible.length === 0 && !error && (
+        <div className={panel('px-4 py-12 text-center text-muted')}>
+          {items.length && onlyPaired
+            ? 'No hubo cruces entre tiendas. Desactivá el filtro o ampliá la búsqueda.'
+            : 'Buscá un producto para empezar.'}
+        </div>
+      )}
+
+      {visible.length > 0 && (
+        <div className="flex flex-col gap-3 sm:gap-4">
+          {visible.map((row) => (
+            <ComparisonCard key={row.id} row={row} />
+          ))}
+        </div>
+      )}
     </div>
   )
 }
