@@ -1,0 +1,65 @@
+@import "tailwindcss";
+
+@theme {
+  --color-ink: #0c1a1f;
+  --color-muted: #5a6f78;
+  --color-paper: #f4f8f9;
+  --color-card: #ffffff;
+  --color-line: #d5e0e4;
+  --color-brand: #0d7377;
+  --color-brand-dark: #095456;
+  --color-brand-soft: #d4f0f1;
+  --color-cream: #e8f4f5;
+  --color-ok: #047857;
+  --color-ok-soft: #d1fae5;
+  --color-warn: #b45309;
+  --color-warn-soft: #fef3c7;
+  --color-danger: #b91c1c;
+  --color-danger-soft: #fee2e2;
+  --shadow-panel: 0 1px 2px rgb(12 26 31 / 0.05), 0 12px 32px rgb(12 26 31 / 0.06);
+  --font-sans: "DM Sans", "Segoe UI", system-ui, sans-serif;
+  --font-display: "Fraunces", Georgia, "Times New Roman", serif;
+}
+
+@keyframes land-rise {
+  from { opacity: 0; transform: translateY(18px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes land-sheen {
+  0% { background-position: 0% 50%; }
+  50% { background-position: 100% 50%; }
+  100% { background-position: 0% 50%; }
+}
+
+.landing-hero-bg {
+  background:
+    radial-gradient(ellipse 80% 60% at 70% 40%, rgb(13 115 119 / 0.55), transparent 55%),
+    radial-gradient(ellipse 50% 40% at 15% 80%, rgb(9 84 86 / 0.45), transparent 50%),
+    linear-gradient(160deg, #0c1a1f 0%, #095456 48%, #0d7377 100%);
+  background-size: 100% 100%, 100% 100%, 200% 200%;
+  animation: land-sheen 14s ease-in-out infinite;
+}
+.landing-cta-bg {
+  background: linear-gradient(135deg, #095456 0%, #0d7377 55%, #0c1a1f 100%);
+}
+.landing-hero-copy { animation: land-rise 0.7s ease-out both; }
+.landing-reveal { animation: land-rise 0.65s ease-out both; }
+
+@media (prefers-reduced-motion: reduce) {
+  .landing-hero-bg, .landing-hero-copy, .landing-reveal { animation: none !important; }
+}
+
+@layer base {
+  html, body, #root { min-height: 100%; }
+  body {
+    margin: 0;
+    background: var(--color-paper);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    font-synthesis: none;
+    text-rendering: optimizeLegibility;
+    -webkit-font-smoothing: antialiased;
+  }
+  button, a { cursor: pointer; }
+  button:disabled { cursor: not-allowed; }
+}
