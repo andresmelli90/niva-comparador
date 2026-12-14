@@ -117,7 +117,12 @@ function buildRow(
   }
 
   const preferred =
-    byStore.jumbo ?? byStore.changomas ?? byStore.vea ?? byStore.coto ?? products[0]
+    byStore.jumbo ??
+    byStore.changomas ??
+    byStore.vea ??
+    byStore.coto ??
+    byStore.carrefour ??
+    products[0]
 
   let mejorPrecio: number | null = null
   let mejorTienda: StoreId | null = null

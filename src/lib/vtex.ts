@@ -2,10 +2,10 @@ import { resolveNivaCategory, type NivaCategoryId } from './categories'
 
 export type { NivaCategoryId }
 
-export type StoreId = 'jumbo' | 'changomas' | 'vea' | 'coto'
+export type StoreId = 'jumbo' | 'changomas' | 'vea' | 'coto' | 'carrefour'
 
 /** Orden fijo de tiendas en UI / matching / CSV. */
-export const STORE_IDS: StoreId[] = ['jumbo', 'changomas', 'vea', 'coto']
+export const STORE_IDS: StoreId[] = ['jumbo', 'changomas', 'vea', 'coto', 'carrefour']
 
 export type StoreConfig = {
   id: StoreId
@@ -41,6 +41,12 @@ export const STORES: Record<StoreId, StoreConfig> = {
     publicBase: 'https://www.cotodigital.com.ar',
     // Constructor.io vía /coto (no VTEX)
     proxyBase: '/coto',
+  },
+  carrefour: {
+    id: 'carrefour',
+    nombre: 'Carrefour',
+    publicBase: 'https://www.carrefour.com.ar',
+    proxyBase: '/vtex/carrefour',
   },
 }
 
@@ -807,13 +813,12 @@ export async function searchStoreProducts(opts: SearchStoreOptions): Promise<Sto
   }
 
   /**
-   * PDP HTML: solo Chango y solo si enrichPdp (confirmar “Llevando N” en ficha).
-   * Por defecto se saltea: el listado + sesión por CP ya trae precio regional;
-   * scrapear ~1.5MB HTML por SKU era el cuello de botella.
+   * PDP HTML: Chango/Carrefour si enrichPdp (confirmar “Llevando N” en ficha).
    * Jumbo/Vea: precio de búsqueda + /_v/search-promotions (1 POST).
    */
   let pdpByLink = new Map<string, PdpPrices | null>()
-  const shouldFetchPdp = enrichPdp && store.id === 'changomas'
+  const shouldFetchPdp =
+    enrichPdp && (store.id === 'changomas' || store.id === 'carrefour')
   if (shouldFetchPdp) {
     const unique = [...new Set(products.map((p) => p.linkText).filter(Boolean))] as string[]
     const results = await mapPool(unique, concurrency, async (linkText) => {
@@ -843,7 +848,118 @@ export async function searchStoreProducts(opts: SearchStoreOptions): Promise<Sto
     }
   }
 
+  // Carrefour: precio/stock real por seller de sucursal (1 POST batch).
+  if (store.id === 'carrefour' && sellerIds.length > 0) {
+    const skus = normalized.map((p) => p.sku).filter((s): s is string => Boolean(s))
+    const prices = await batchSimulateSellerPrices(
+      store,
+      skus,
+      sellerIds,
+      { postalCode: postalCode || null },
+      opts.signal,
+    )
+    normalized = normalized.map((product) => {
+      if (!product.sku) return product
+      const price = prices.get(product.sku)
+      if (price == null) return { ...product, disponible: false }
+      return applySellerUnitPrice(product, price)
+    })
+  }
+
   return normalized
+}
+
+type SimulationItem = {
+  id?: string
+  sellingPrice?: number | null
+  price?: number | null
+  availability?: string
+}
+
+function simulationUnitPrice(item: SimulationItem | undefined): number | null {
+  if (!item) return null
+  if (item.availability && item.availability !== 'available') return null
+  const cents = item.sellingPrice ?? item.price ?? 0
+  if (!(cents > 0)) return null
+  return roundMoney(cents / 100)
+}
+
+/** Simula N SKUs en un POST por seller. */
+async function batchSimulateSellerPrices(
+  store: StoreConfig,
+  skus: string[],
+  sellers: string[],
+  region: { postalCode?: string | null },
+  signal?: AbortSignal,
+): Promise<Map<string, number>> {
+  const out = new Map<string, number>()
+  const unique = [...new Set(skus.map((s) => String(s).trim()).filter(Boolean))]
+  if (!unique.length || sellers.length === 0) return out
+
+  const cp = normalizeCp(region.postalCode)
+  let pending = unique.filter((sku) => !out.has(sku))
+
+  for (const seller of sellers.slice(0, 6)) {
+    if (!pending.length) break
+    if (signal?.aborted) throw new DOMException('Aborted', 'AbortError')
+    try {
+      const res = await fetch(`${store.proxyBase}/api/checkout/pub/orderForms/simulation`, {
+        method: 'POST',
+        headers: {
+          ...storeFetchHeaders({ postalCode: cp || null }),
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          items: pending.map((id) => ({ id, quantity: 1, seller })),
+          country: 'ARG',
+          ...(cp.length >= 4 ? { postalCode: cp } : {}),
+        }),
+        signal,
+      })
+      if (!res.ok) continue
+      const data = (await res.json()) as { items?: SimulationItem[] }
+      const byId = new Map<string, SimulationItem>()
+      for (const item of data.items || []) {
+        if (item?.id != null) byId.set(String(item.id), item)
+      }
+      const still: string[] = []
+      for (let i = 0; i < pending.length; i++) {
+        const sku = pending[i]
+        const item = byId.get(sku) || data.items?.[i]
+        const price = simulationUnitPrice(item)
+        if (price != null) out.set(sku, price)
+        else still.push(sku)
+      }
+      pending = still
+    } catch {
+      // siguiente seller
+    }
+  }
+  return out
+}
+
+function applySellerUnitPrice(product: StoreProduct, unitPrice: number): StoreProduct {
+  const parsed = product.promo ? parseProductPromo(product.promo.tipo) : null
+  const factor = parsed?.factor ?? null
+  const precioPromo =
+    factor != null && factor > 0 && factor < 1 ? roundMoney(unitPrice * factor) : null
+
+  return {
+    ...product,
+    precio_lista: unitPrice,
+    precio_ui: unitPrice,
+    precio_por_unidad_si_aplicas_promo: precioPromo ?? product.precio_por_unidad_si_aplicas_promo,
+    precio_por_unidad_si_llevas_2:
+      precioPromo != null &&
+      (parsed?.minQty === 2 ||
+        String(parsed?.tipo || '').startsWith('2da') ||
+        parsed?.tipo === '2x1')
+        ? precioPromo
+        : product.precio_por_unidad_si_llevas_2,
+    precio_ui_fuente:
+      product.precio_ui_fuente === 'api-price' ? 'simulation-seller' : `${product.precio_ui_fuente}+sim`,
+    disponible: true,
+  }
 }
 
 export type StoreSearchResult = {

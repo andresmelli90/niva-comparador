@@ -4,6 +4,7 @@ export const VTEX_STORES = {
   jumbo: 'https://www.jumbo.com.ar',
   changomas: 'https://www.masonline.com.ar',
   vea: 'https://www.vea.com.ar',
+  carrefour: 'https://www.carrefour.com.ar',
 }
 
 /** Cencosud delivery-sellers (modal de sucursal). */
@@ -266,6 +267,8 @@ export async function forwardVtex(opts) {
   if ((opts.storeKey === 'jumbo' || opts.storeKey === 'vea') && sellerId) {
     regionMeta = await getCencosudSellerSession(opts.storeKey, sellerId, geo)
   } else if (opts.storeKey === 'changomas' && cp.length >= 4) {
+    // Carrefour: no sesión por regions en catálogo (deja ítems sin stock).
+    // Precio de sucursal se resuelve con orderForm/simulation en el cliente.
     regionMeta = await getRegionSession(upstreamBase, cp)
   }
 
@@ -335,5 +338,6 @@ export function storeKeyFromProxyPrefix(prefix) {
   if (prefix.endsWith('/jumbo')) return 'jumbo'
   if (prefix.endsWith('/changomas')) return 'changomas'
   if (prefix.endsWith('/vea')) return 'vea'
+  if (prefix.endsWith('/carrefour')) return 'carrefour'
   return null
 }

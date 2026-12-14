@@ -49,22 +49,23 @@ export function SimulatePage() {
   const [chango, setChango] = useState<Sucursal | undefined>()
   const [vea, setVea] = useState<Sucursal | undefined>()
   const [coto, setCoto] = useState<Sucursal | undefined>()
+  const [carrefour, setCarrefour] = useState<Sucursal | undefined>()
   const abortRef = useRef<AbortController | null>(null)
 
   useEffect(() => subscribeCart(() => setLines(loadCart())), [])
 
   useEffect(() => {
     const ac = new AbortController()
-    const cp = readStoredCp().replace(/\D/g, '')
     const stored = readStoredSucursalIds()
     setLoadingStores(true)
-    void listAllSucursales({ postalCode: cp || null, signal: ac.signal })
+    void listAllSucursales({ signal: ac.signal })
       .then((r) => {
         if (ac.signal.aborted) return
         setJumbo(r.jumbo.find((s) => s.id === stored.jumbo) || r.jumbo[0])
         setChango(r.changomas.find((s) => s.id === stored.changomas) || r.changomas[0])
         setVea(r.vea.find((s) => s.id === stored.vea) || r.vea[0])
         setCoto(r.coto.find((s) => s.id === stored.coto) || r.coto[0])
+        setCarrefour(r.carrefour.find((s) => s.id === stored.carrefour) || r.carrefour[0])
       })
       .finally(() => {
         if (!ac.signal.aborted) setLoadingStores(false)
@@ -104,12 +105,14 @@ export function SimulatePage() {
           changomas: chango?.postalCode || cp,
           vea: vea?.postalCode || cp,
           coto: coto?.postalCode || cp,
+          carrefour: carrefour?.postalCode || cp,
         },
         sellersByStore: {
           jumbo: jumbo?.sellerIds,
           changomas: chango?.sellerIds,
           vea: vea?.sellerIds,
           coto: coto?.sellerIds,
+          carrefour: carrefour?.sellerIds,
         },
         geoByStore: {
           jumbo: jumbo?.geoCoordinates,

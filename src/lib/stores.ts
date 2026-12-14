@@ -17,7 +17,7 @@ export type Sucursal = {
 }
 
 type PickupApi = {
-  paging?: { total?: number }
+  paging?: { total?: number; page?: number; pageSize?: number; pages?: number }
   items?: Array<{
     distance?: number
     pickupPoint?: {
@@ -284,70 +284,273 @@ function dedupeChangoPickups(data: PickupApi): Sucursal[] {
     }))
 }
 
-async function listChangoSucursales(
-  postalCode: string,
-  signal?: AbortSignal,
-): Promise<Sucursal[]> {
-  const cp = normalizeCp(postalCode)
-  if (cp.length < 4) return []
+/** CPs semilla para armar catálogo nacional (pickup/regions no listan el país entero). */
+const CATALOG_SEED_CPS = [
+  '1000',
+  '1425',
+  '1609',
+  '1900',
+  '2000',
+  '3000',
+  '3400',
+  '4000',
+  '4400',
+  '5000',
+  '5500',
+  '5700',
+  '6000',
+  '8000',
+  '8300',
+  '9000',
+  '9400',
+]
 
-  const url = `${STORES.changomas.proxyBase}/api/checkout/pub/pickup-points?postalCode=${encodeURIComponent(cp)}&countryCode=ARG`
-  const res = await fetch(url, {
-    headers: { Accept: 'application/json' },
-    signal,
-  })
-  if (!res.ok) {
-    throw new Error(`Chango Más sucursales: ${res.status}`)
+const CATALOG_TTL_MS = 30 * 60 * 1000
+const catalogMemo = new Map<string, { at: number; stores: Sucursal[] }>()
+
+function readCatalogMemo(key: string): Sucursal[] | null {
+  const hit = catalogMemo.get(key)
+  if (!hit) return null
+  if (Date.now() - hit.at > CATALOG_TTL_MS) {
+    catalogMemo.delete(key)
+    return null
   }
-  const data = (await res.json()) as PickupApi
-  return dedupeChangoPickups(data)
+  return hit.stores
 }
 
-function listCotoSucursales(postalCode?: string | null): Sucursal[] {
-  return sortByProximity([...COTO_STORES], postalCode)
+function writeCatalogMemo(key: string, stores: Sucursal[]) {
+  catalogMemo.set(key, { at: Date.now(), stores })
+}
+
+async function listChangoSucursales(signal?: AbortSignal): Promise<Sucursal[]> {
+  const cached = readCatalogMemo('changomas')
+  if (cached) return cached
+
+  const merged: PickupApi = { items: [] }
+  const results = await Promise.all(
+    CATALOG_SEED_CPS.map(async (cp) => {
+      try {
+        const url = `${STORES.changomas.proxyBase}/api/checkout/pub/pickup-points?postalCode=${encodeURIComponent(cp)}&countryCode=ARG`
+        const res = await fetch(url, { headers: { Accept: 'application/json' }, signal })
+        if (!res.ok) return [] as NonNullable<PickupApi['items']>
+        const data = (await res.json()) as PickupApi
+        return data.items || []
+      } catch {
+        return [] as NonNullable<PickupApi['items']>
+      }
+    }),
+  )
+  for (const items of results) merged.items!.push(...items)
+  const stores = dedupeChangoPickups(merged).sort((a, b) =>
+    a.nombre.localeCompare(b.nombre, 'es'),
+  )
+  writeCatalogMemo('changomas', stores)
+  return stores
+}
+
+/**
+ * Hubs geo para pickup-points Carrefour (lng;lat).
+ * /regions solo trae ~15 sellers de fulfillment; pickup trae Maxi/Hiper/Market/Express.
+ */
+const CARREFOUR_GEO_HUBS: Array<[number, number]> = [
+  [-58.38, -34.6], // CABA
+  [-58.55, -34.7], // GBA sur
+  [-58.7, -34.45], // GBA norte/oeste
+  [-57.95, -34.92], // La Plata
+  [-60.65, -32.95], // Rosario
+  [-64.18, -31.42], // Córdoba
+  [-68.84, -32.89], // Mendoza
+  [-65.2, -26.83], // Tucumán
+  [-68.06, -38.95], // Neuquén
+  [-62.27, -38.72], // Bahía Blanca
+  [-65.3, -43.25], // Comodoro
+  [-67.48, -45.86], // Caleta Olivia / sur
+]
+
+/** Seller genérico de retiro electro: peor para precio de súper. */
+const CARREFOUR_WEAK_SELLER = 'carrefourar0899'
+
+function normalizeCarrefourName(name: string): string {
+  return cleanStoreName(name)
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/\p{M}/gu, '')
+    .replace(/\bcarrefour\b/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
+function sellerRank(sellerId: string): number {
+  if (!sellerId || sellerId === CARREFOUR_WEAK_SELLER) return 0
+  return 1
+}
+
+async function fetchCarrefourPickupPages(
+  pathBase: string,
+  signal?: AbortSignal,
+): Promise<NonNullable<PickupApi['items']>> {
+  const out: NonNullable<PickupApi['items']> = []
+  let page = 1
+  let pages = 1
+  while (page <= pages && page <= 6) {
+    if (signal?.aborted) throw new DOMException('Aborted', 'AbortError')
+    const sep = pathBase.includes('?') ? '&' : '?'
+    const url = `${STORES.carrefour.proxyBase}${pathBase}${sep}page=${page}&pageSize=100`
+    const res = await fetch(url, { headers: { Accept: 'application/json' }, signal })
+    if (!res.ok) break
+    const data = (await res.json()) as PickupApi
+    out.push(...(data.items || []))
+    pages = Math.max(1, Number(data.paging?.pages) || 1)
+    if (!data.items?.length) break
+    page += 1
+  }
+  return out
+}
+
+function dedupeCarrefourPickups(items: NonNullable<PickupApi['items']>): Sucursal[] {
+  type Acc = {
+    nombre: string
+    sellers: Set<string>
+    postalCode: string
+    city: string
+    address: string
+    bestSeller: string
+  }
+  const byKey = new Map<string, Acc>()
+
+  for (const item of items) {
+    const pp = item.pickupPoint
+    if (!pp?.friendlyName) continue
+    const nombre = cleanStoreName(pp.friendlyName)
+    const key = normalizeCarrefourName(nombre)
+    if (!key) continue
+    const seller = String(pp.id || '')
+      .split('_')[0]
+      ?.trim()
+    if (!seller) continue
+    const street = (pp.address?.street || '').trim()
+    const number = (pp.address?.number || '').trim()
+    const postalCode = normalizeCp(pp.address?.postalCode)
+    const city = (pp.address?.city || '').trim()
+    const address = `${street} ${number}`.trim()
+
+    const cur = byKey.get(key)
+    if (!cur) {
+      byKey.set(key, {
+        nombre,
+        sellers: new Set([seller]),
+        postalCode: postalCode || '0000',
+        city,
+        address,
+        bestSeller: seller,
+      })
+      continue
+    }
+    cur.sellers.add(seller)
+    if (sellerRank(seller) > sellerRank(cur.bestSeller)) {
+      cur.bestSeller = seller
+      cur.nombre = nombre
+    }
+    if (!cur.address && address) cur.address = address
+    if (!cur.city && city) cur.city = city
+    if ((!cur.postalCode || cur.postalCode === '0000') && postalCode) cur.postalCode = postalCode
+  }
+
+  return [...byKey.values()]
+    .map((s) => {
+      // Preferí seller “real” de la tienda; si solo hay 0899, usalo igual.
+      const ordered = [s.bestSeller, ...s.sellers].filter(
+        (id, i, arr) => id && arr.indexOf(id) === i,
+      )
+      return {
+        id: `carrefour-${s.bestSeller}-${normalizeCarrefourName(s.nombre).replace(/\s+/g, '-')}`,
+        storeId: 'carrefour' as const,
+        nombre: s.nombre,
+        sellerIds: ordered,
+        postalCode: s.postalCode || '0000',
+        city: s.city,
+        address: s.address,
+      }
+    })
+    .sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'))
+}
+
+/** Carrefour: catálogo desde pickup-points (incluye Maxi/Hiper; /regions no alcanza). */
+async function listCarrefourSucursales(signal?: AbortSignal): Promise<Sucursal[]> {
+  const cached = readCatalogMemo('carrefour-pickup-v2')
+  if (cached) return cached
+
+  const chunks = await Promise.all([
+    ...CARREFOUR_GEO_HUBS.map(([lng, lat]) =>
+      fetchCarrefourPickupPages(
+        `/api/checkout/pub/pickup-points?geoCoordinates=${lng};${lat}`,
+        signal,
+      ).catch(() => [] as NonNullable<PickupApi['items']>),
+    ),
+    ...CATALOG_SEED_CPS.map((cp) =>
+      fetchCarrefourPickupPages(
+        `/api/checkout/pub/pickup-points?postalCode=${encodeURIComponent(cp)}&countryCode=ARG`,
+        signal,
+      ).catch(() => [] as NonNullable<PickupApi['items']>),
+    ),
+  ])
+
+  const merged: NonNullable<PickupApi['items']> = []
+  for (const items of chunks) merged.push(...items)
+  const stores = dedupeCarrefourPickups(merged)
+  writeCatalogMemo('carrefour-pickup-v2', stores)
+  return stores
+}
+
+function listCotoSucursales(): Sucursal[] {
+  return [...COTO_STORES].sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'))
 }
 
 export async function listSucursales(
   storeId: StoreId,
   opts: { postalCode?: string | null; signal?: AbortSignal } = {},
 ): Promise<Sucursal[]> {
-  if (storeId === 'coto') {
-    return listCotoSucursales(opts.postalCode)
-  }
-  if (storeId === 'changomas') {
-    return listChangoSucursales(opts.postalCode || '', opts.signal)
-  }
-  if (storeId === 'vea') {
-    return listCencosudSucursales('vea', opts.postalCode, opts.signal)
-  }
+  // postalCode opcional: solo ordena Jumbo/Vea por cercanía si viene.
+  if (storeId === 'coto') return listCotoSucursales()
+  if (storeId === 'changomas') return listChangoSucursales(opts.signal)
+  if (storeId === 'carrefour') return listCarrefourSucursales(opts.signal)
+  if (storeId === 'vea') return listCencosudSucursales('vea', opts.postalCode, opts.signal)
   return listCencosudSucursales('jumbo', opts.postalCode, opts.signal)
 }
 
 export async function listAllSucursales(opts: {
   postalCode?: string | null
   signal?: AbortSignal
-}): Promise<{
+} = {}): Promise<{
   jumbo: Sucursal[]
   changomas: Sucursal[]
   vea: Sucursal[]
   coto: Sucursal[]
+  carrefour: Sucursal[]
   error?: string
 }> {
   try {
-    const [jumbo, changomas, vea, coto] = await Promise.all([
+    const [jumbo, changomas, vea, coto, carrefour] = await Promise.all([
       listSucursales('jumbo', opts),
       listSucursales('changomas', opts).catch(() => [] as Sucursal[]),
       listSucursales('vea', opts).catch(() => [] as Sucursal[]),
       listSucursales('coto', opts).catch(() => [] as Sucursal[]),
+      listSucursales('carrefour', opts).catch(() => [] as Sucursal[]),
     ])
-    return { jumbo, changomas, vea, coto }
+    return { jumbo, changomas, vea, coto, carrefour }
   } catch (err) {
     return {
       jumbo: [...JUMBO_FALLBACK],
       changomas: [],
       vea: [...VEA_FALLBACK],
       coto: [...COTO_STORES],
+      carrefour: [],
       error: err instanceof Error ? err.message : 'No se pudieron cargar sucursales',
     }
   }
+}
+
+/** Texto de búsqueda para filtrar combos de sucursal. */
+export function sucursalSearchText(s: Sucursal): string {
+  return [s.nombre, s.city, s.address, s.postalCode].filter(Boolean).join(' ').toLowerCase()
 }

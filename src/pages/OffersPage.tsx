@@ -110,10 +110,9 @@ export function OffersPage() {
 
   useEffect(() => {
     const ac = new AbortController()
-    const cp = readStoredCp().replace(/\D/g, '')
     const stored = readStoredSucursalIds()
     setLoadingStores(true)
-    void listAllSucursales({ postalCode: cp || null, signal: ac.signal })
+    void listAllSucursales({ signal: ac.signal })
       .then((r) => {
         if (ac.signal.aborted) return
         setSucursales({
@@ -121,6 +120,7 @@ export function OffersPage() {
           changomas: r.changomas.find((s) => s.id === stored.changomas) || r.changomas[0],
           vea: r.vea.find((s) => s.id === stored.vea) || r.vea[0],
           coto: r.coto.find((s) => s.id === stored.coto) || r.coto[0],
+          carrefour: r.carrefour.find((s) => s.id === stored.carrefour) || r.carrefour[0],
         })
       })
       .finally(() => {

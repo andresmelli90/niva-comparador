@@ -30,7 +30,7 @@ export default async function handler(req, res) {
       }
     }
 
-    if (!storeKey || !['jumbo', 'changomas', 'vea'].includes(storeKey)) {
+    if (!storeKey || !['jumbo', 'changomas', 'vea', 'carrefour'].includes(storeKey)) {
       res.statusCode = 400
       res.setHeader('Content-Type', 'application/json')
       res.end(JSON.stringify({ error: 'store_required' }))

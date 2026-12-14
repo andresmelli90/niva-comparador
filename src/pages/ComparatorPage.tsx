@@ -2,6 +2,7 @@ import { Check, Download, ExternalLink, LoaderCircle, Plus, RefreshCw, Search, S
 import { memo, useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { ProductThumb } from '../components/ProductThumb'
+import { SucursalCombobox } from '../components/SucursalCombobox'
 import { addFromMatchedRow } from '../lib/cart'
 import {
   NIVA_CATEGORIES,
@@ -287,14 +288,15 @@ export function ComparatorPage() {
   const sharedBoot = useRef(parseComparisonSearchParams(new URLSearchParams(window.location.search))).current
   const storedSucursales = readStoredSucursalIds()
   const initialQ = sharedBoot.q
-  const initialCp = sharedBoot.cp || readStoredCp()
   const initialSucursales = {
     jumbo: sharedBoot.sucursales.jumbo || storedSucursales.jumbo,
     changomas: sharedBoot.sucursales.changomas || storedSucursales.changomas,
     vea: sharedBoot.sucursales.vea || storedSucursales.vea,
     coto: sharedBoot.sucursales.coto || storedSucursales.coto,
+    carrefour: sharedBoot.sucursales.carrefour || storedSucursales.carrefour,
   }
-  const [postalCode, setPostalCode] = useState(initialCp)
+  /** CP efectivo: sale de la sucursal elegida (ya no se pide al usuario). */
+  const [postalCode, setPostalCode] = useState(sharedBoot.cp || readStoredCp())
   const [limit, setLimit] = useState(sharedBoot.limit || 12)
   /** On por defecto: Chango lee fichas para promos “llevando N” (más lento). */
   const [enrichPdp, setEnrichPdp] = useState(true)
@@ -319,10 +321,12 @@ export function ComparatorPage() {
   const [changoStores, setChangoStores] = useState<Sucursal[]>([])
   const [veaStores, setVeaStores] = useState<Sucursal[]>([])
   const [cotoStores, setCotoStores] = useState<Sucursal[]>([])
+  const [carrefourStores, setCarrefourStores] = useState<Sucursal[]>([])
   const [jumboSucursalId, setJumboSucursalId] = useState(initialSucursales.jumbo)
   const [changoSucursalId, setChangoSucursalId] = useState(initialSucursales.changomas)
   const [veaSucursalId, setVeaSucursalId] = useState(initialSucursales.vea)
   const [cotoSucursalId, setCotoSucursalId] = useState(initialSucursales.coto)
+  const [carrefourSucursalId, setCarrefourSucursalId] = useState(initialSucursales.carrefour)
   const abortRef = useRef<AbortController | null>(null)
   const storesHydratedRef = useRef(false)
   const pendingShareQueryRef = useRef(initialQ)
@@ -334,10 +338,12 @@ export function ComparatorPage() {
   const changoSucursalIdRef = useRef(changoSucursalId)
   const veaSucursalIdRef = useRef(veaSucursalId)
   const cotoSucursalIdRef = useRef(cotoSucursalId)
+  const carrefourSucursalIdRef = useRef(carrefourSucursalId)
   const jumboStoresRef = useRef(jumboStores)
   const changoStoresRef = useRef(changoStores)
   const veaStoresRef = useRef(veaStores)
   const cotoStoresRef = useRef(cotoStores)
+  const carrefourStoresRef = useRef(carrefourStores)
   enrichPdpRef.current = enrichPdp
   limitRef.current = limit
   cpRef.current = postalCode
@@ -346,10 +352,12 @@ export function ComparatorPage() {
   changoSucursalIdRef.current = changoSucursalId
   veaSucursalIdRef.current = veaSucursalId
   cotoSucursalIdRef.current = cotoSucursalId
+  carrefourSucursalIdRef.current = carrefourSucursalId
   jumboStoresRef.current = jumboStores
   changoStoresRef.current = changoStores
   veaStoresRef.current = veaStores
   cotoStoresRef.current = cotoStores
+  carrefourStoresRef.current = carrefourStores
 
   const matched = useMemo(() => {
     const enabled = new Set(enabledStores)
@@ -368,29 +376,45 @@ export function ComparatorPage() {
     return rows
   }, [matched, onlyPaired, categoryFilter])
   const stats = useMemo(() => matchStats(matched), [matched])
-  const cpDigits = postalCode.replace(/\D/g, '')
-  const cpReady = cpDigits.length >= 4
   const selectedJumbo = jumboStores.find((s) => s.id === jumboSucursalId)
   const selectedChango = changoStores.find((s) => s.id === changoSucursalId)
   const selectedVea = veaStores.find((s) => s.id === veaSucursalId)
   const selectedCoto = cotoStores.find((s) => s.id === cotoSucursalId)
+  const selectedCarrefour = carrefourStores.find((s) => s.id === carrefourSucursalId)
+
+  function applySucursalCp(s?: Sucursal) {
+    const cp = (s?.postalCode || '').replace(/\D/g, '').slice(0, 8)
+    if (cp.length >= 4) {
+      setPostalCode(cp)
+      cpRef.current = cp
+      writeStoredCp(cp)
+    }
+  }
 
   async function loadSucursales(
     cp: string,
     signal?: AbortSignal,
-  ): Promise<{ jumbo?: Sucursal; changomas?: Sucursal; vea?: Sucursal; coto?: Sucursal }> {
+  ): Promise<{
+    jumbo?: Sucursal
+    changomas?: Sucursal
+    vea?: Sucursal
+    coto?: Sucursal
+    carrefour?: Sucursal
+  }> {
     setLoadingStores(true)
     try {
-      const result = await listAllSucursales({ postalCode: cp, signal })
+      const result = await listAllSucursales({ signal })
       if (signal?.aborted) return {}
       setJumboStores(result.jumbo)
       setChangoStores(result.changomas)
       setVeaStores(result.vea)
       setCotoStores(result.coto)
+      setCarrefourStores(result.carrefour)
       jumboStoresRef.current = result.jumbo
       changoStoresRef.current = result.changomas
       veaStoresRef.current = result.vea
       cotoStoresRef.current = result.coto
+      carrefourStoresRef.current = result.carrefour
 
       const nextJumboId = result.jumbo.some((s) => s.id === jumboSucursalIdRef.current)
         ? jumboSucursalIdRef.current
@@ -404,14 +428,19 @@ export function ComparatorPage() {
       const nextCotoId = result.coto.some((s) => s.id === cotoSucursalIdRef.current)
         ? cotoSucursalIdRef.current
         : result.coto[0]?.id || ''
+      const nextCarrefourId = result.carrefour.some((s) => s.id === carrefourSucursalIdRef.current)
+        ? carrefourSucursalIdRef.current
+        : result.carrefour[0]?.id || ''
       setJumboSucursalId(nextJumboId)
       setChangoSucursalId(nextChangoId)
       setVeaSucursalId(nextVeaId)
       setCotoSucursalId(nextCotoId)
+      setCarrefourSucursalId(nextCarrefourId)
       jumboSucursalIdRef.current = nextJumboId
       changoSucursalIdRef.current = nextChangoId
       veaSucursalIdRef.current = nextVeaId
       cotoSucursalIdRef.current = nextCotoId
+      carrefourSucursalIdRef.current = nextCarrefourId
 
       if (result.error) {
         setWarnings((w) => [...w.filter((x) => !x.includes('sucursales')), result.error!])
@@ -422,6 +451,7 @@ export function ComparatorPage() {
         changomas: result.changomas.find((s) => s.id === nextChangoId),
         vea: result.vea.find((s) => s.id === nextVeaId),
         coto: result.coto.find((s) => s.id === nextCotoId),
+        carrefour: result.carrefour.find((s) => s.id === nextCarrefourId),
       }
     } catch (err) {
       if (err instanceof DOMException && err.name === 'AbortError') return {}
@@ -446,6 +476,7 @@ export function ComparatorPage() {
         changomas: changoSucursalIdRef.current,
         vea: veaSucursalIdRef.current,
         coto: cotoSucursalIdRef.current,
+        carrefour: carrefourSucursalIdRef.current,
       },
       limit: limitRef.current,
     }
@@ -464,7 +495,7 @@ export function ComparatorPage() {
       href,
       title: q ? `${APP_NAME}: ${q}` : APP_NAME,
       text: q
-        ? `Compará precios de “${q}” en Jumbo, Chango Más, Vea y Coto`
+        ? `Compará precios de “${q}” en Jumbo, Chango Más, Vea, Coto y Carrefour`
         : 'Compará precios de supermercado',
     })
     if (result === 'cancelled') return
@@ -502,12 +533,16 @@ export function ComparatorPage() {
     const coto = enabled.includes('coto')
       ? cotoStoresRef.current.find((s) => s.id === cotoSucursalIdRef.current)
       : undefined
+    const carrefour = enabled.includes('carrefour')
+      ? carrefourStoresRef.current.find((s) => s.id === carrefourSucursalIdRef.current)
+      : undefined
     writeStoredCp(cp)
     writeStoredSucursalIds({
       jumbo: jumboSucursalIdRef.current,
       changomas: changoSucursalIdRef.current,
       vea: veaSucursalIdRef.current,
       coto: cotoSucursalIdRef.current,
+      carrefour: carrefourSucursalIdRef.current,
     })
     persistEnabledStores(enabled)
 
@@ -520,6 +555,7 @@ export function ComparatorPage() {
       changoSellers: chango?.sellerIds,
       veaSeller: vea?.sellerIds[0],
       cotoStore: coto?.sellerIds[0],
+      carrefourSeller: carrefour?.sellerIds[0],
       jumboGeo: jumbo?.geoCoordinates,
       veaGeo: vea?.geoCoordinates,
     })
@@ -532,12 +568,14 @@ export function ComparatorPage() {
       enabled.includes('changomas') ? chango : null,
       enabled.includes('vea') ? vea : null,
       enabled.includes('coto') ? coto : null,
+      enabled.includes('carrefour') ? carrefour : null,
     ].filter((s) => s !== null)
     const anyMissing =
       (enabled.includes('jumbo') && !jumbo) ||
       (enabled.includes('changomas') && !chango) ||
       (enabled.includes('vea') && !vea) ||
-      (enabled.includes('coto') && !coto)
+      (enabled.includes('coto') && !coto) ||
+      (enabled.includes('carrefour') && !carrefour)
     if (selected.length === 0 && enabled.length > 0) {
       warn.push('Sin sucursal: precios públicos (pueden diferir de tu retiro en tienda).')
     } else if (anyMissing) {
@@ -552,6 +590,9 @@ export function ComparatorPage() {
       }
       if (enabled.includes('coto') && !coto) {
         warn.push('Sin sucursal Coto: se omite o se usa catálogo sin filtro de local.')
+      }
+      if (enabled.includes('carrefour') && !carrefour) {
+        warn.push('Sin sucursal Carrefour: se usa precio de catálogo nacional.')
       }
     }
 
@@ -608,12 +649,14 @@ export function ComparatorPage() {
           changomas: chango?.postalCode || cp,
           vea: vea?.postalCode || cp,
           coto: coto?.postalCode || cp,
+          carrefour: carrefour?.postalCode || cp,
         },
         sellersByStore: {
           jumbo: jumbo?.sellerIds,
           changomas: chango?.sellerIds,
           vea: vea?.sellerIds,
           coto: coto?.sellerIds,
+          carrefour: carrefour?.sellerIds,
         },
         geoByStore: {
           jumbo: jumbo?.geoCoordinates,
@@ -666,52 +709,24 @@ export function ComparatorPage() {
   }
 
   useEffect(() => {
-    // Persistí prefs del link compartido para Simular / Descuentos.
-    if (initialCp) writeStoredCp(initialCp)
     writeStoredSucursalIds(initialSucursales)
     if (sharedBoot.stores) persistEnabledStores(sharedBoot.stores)
+    if (sharedBoot.cp) writeStoredCp(sharedBoot.cp)
   }, [])
 
   useEffect(() => {
     const ac = new AbortController()
-    void loadSucursales(initialCp, ac.signal)
+    void loadSucursales('', ac.signal).then((picked) => {
+      if (ac.signal.aborted) return
+      // Si no había CP guardado, tomá el de alguna sucursal resuelta.
+      const seed =
+        picked.jumbo || picked.changomas || picked.vea || picked.coto || picked.carrefour
+      if (!cpRef.current.replace(/\D/g, '') && seed) applySucursalCp(seed)
+    })
     return () => ac.abort()
   }, [])
 
-  useEffect(() => {
-    if (!cpReady) {
-      setJumboStores([])
-      setChangoStores([])
-      setVeaStores([])
-      // Coto Mendoza está fijo; igual lo listamos sin CP
-      void listAllSucursales({ postalCode: '' }).then((r) => {
-        setCotoStores(r.coto)
-        cotoStoresRef.current = r.coto
-        if (cotoSucursalIdRef.current) {
-          const keep = r.coto.some((s) => s.id === cotoSucursalIdRef.current)
-          if (!keep && r.coto[0]) {
-            setCotoSucursalId(r.coto[0].id)
-            cotoSucursalIdRef.current = r.coto[0].id
-          }
-        } else if (r.coto[0]) {
-          setCotoSucursalId(r.coto[0].id)
-          cotoSucursalIdRef.current = r.coto[0].id
-        }
-        storesHydratedRef.current = true
-      })
-      return
-    }
-    const ac = new AbortController()
-    const t = window.setTimeout(() => {
-      void loadSucursales(cpDigits, ac.signal)
-    }, 350)
-    return () => {
-      ac.abort()
-      window.clearTimeout(t)
-    }
-  }, [cpDigits, cpReady])
-
-  // Link compartido con ?q=… → buscar una vez (espera el debounce de CP/sucursales).
+  // Link compartido con ?q=… → buscar una vez cuando hay sucursales.
   useEffect(() => {
     if (!pendingShareQueryRef.current || loadingStores || !storesHydratedRef.current) return
     const t = window.setTimeout(() => {
@@ -719,9 +734,9 @@ export function ComparatorPage() {
       if (!q || loadingStores) return
       pendingShareQueryRef.current = ''
       void runSearch(q)
-    }, 420)
+    }, 200)
     return () => window.clearTimeout(t)
-  }, [loadingStores, jumboStores, changoStores, veaStores, cotoStores])
+  }, [loadingStores, jumboStores, changoStores, veaStores, cotoStores, carrefourStores])
 
   function handleExport() {
     if (!visible.length) return
@@ -756,8 +771,8 @@ export function ComparatorPage() {
       <div>
         <h1 className="font-display text-3xl font-bold tracking-tight sm:text-4xl">Comparar precios</h1>
         <p className="mt-2 max-w-2xl text-sm text-muted sm:text-base">
-          Jumbo, Chango Más, Vea y Coto por sucursal. Matching por EAN / nombre. Usá Compartir
-          para mandar la misma búsqueda con CP y locales.
+          Jumbo, Chango Más, Vea, Coto y Carrefour por sucursal. Filtrá el local en cada combo. Usá
+          Compartir para mandar la misma búsqueda.
         </p>
       </div>
 
@@ -770,7 +785,7 @@ export function ComparatorPage() {
           void runSearch(q)
         }}
       >
-        <div className="grid gap-4 sm:grid-cols-[1fr_8rem_7rem_auto] sm:items-end">
+        <div className="grid gap-4 sm:grid-cols-[1fr_7rem_auto] sm:items-end">
           <div>
             <label htmlFor="q" className={fieldLabel()}>
               Producto o marca
@@ -778,20 +793,6 @@ export function ComparatorPage() {
             <ProductQueryInput
               key={lastQuery || initialQ || 'q'}
               defaultValue={lastQuery || initialQ}
-            />
-          </div>
-          <div>
-            <label htmlFor="cp" className={fieldLabel()}>
-              CP (buscar sucursales)
-            </label>
-            <input
-              id="cp"
-              className={fieldInput(!cpReady ? 'border-warn' : undefined)}
-              value={postalCode}
-              onChange={(e) => setPostalCode(e.target.value)}
-              placeholder="ej. 5500"
-              inputMode="numeric"
-              autoComplete="postal-code"
             />
           </div>
           <div>
@@ -843,61 +844,39 @@ export function ComparatorPage() {
           </div>
         </fieldset>
 
-        <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <div
+          className={`mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3 ${loadingStores ? 'opacity-80' : ''}`}
+        >
           <div className={!enabledStores.includes('jumbo') ? 'opacity-45' : undefined}>
-            <label htmlFor="suc-jumbo" className={fieldLabel()}>
-              Sucursal Jumbo
-            </label>
-            <select
-              id="suc-jumbo"
-              className={fieldInput()}
+            <SucursalCombobox
+              label="Sucursal Jumbo"
+              stores={jumboStores}
               value={jumboSucursalId}
-              onChange={(e) => setJumboSucursalId(e.target.value)}
-              disabled={
-                !enabledStores.includes('jumbo') || loadingStores || jumboStores.length === 0
-              }
-            >
-              {jumboStores.length === 0 ? (
-                <option value="">Ingresá un CP para listar</option>
-              ) : (
-                jumboStores.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.nombre}
-                    {s.city ? ` · ${s.city}` : ''}
-                  </option>
-                ))
-              )}
-            </select>
+              loading={loadingStores}
+              disabled={!enabledStores.includes('jumbo')}
+              onChange={(id) => {
+                setJumboSucursalId(id)
+                jumboSucursalIdRef.current = id
+                applySucursalCp(jumboStores.find((s) => s.id === id))
+              }}
+            />
             {selectedJumbo?.address ? (
               <p className="mt-1 text-xs text-muted">{selectedJumbo.address}</p>
             ) : null}
           </div>
           <div className={!enabledStores.includes('changomas') ? 'opacity-45' : undefined}>
-            <label htmlFor="suc-chango" className={fieldLabel()}>
-              Sucursal Chango Más
-            </label>
-            <select
-              id="suc-chango"
-              className={fieldInput()}
+            <SucursalCombobox
+              label="Sucursal Chango Más"
+              stores={changoStores}
               value={changoSucursalId}
-              onChange={(e) => setChangoSucursalId(e.target.value)}
-              disabled={
-                !enabledStores.includes('changomas') ||
-                loadingStores ||
-                changoStores.length === 0
-              }
-            >
-              {changoStores.length === 0 ? (
-                <option value="">{loadingStores ? 'Cargando…' : 'Ingresá un CP para listar'}</option>
-              ) : (
-                changoStores.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.nombre}
-                    {s.distanceKm != null ? ` · ${s.distanceKm.toFixed(1)} km` : ''}
-                  </option>
-                ))
-              )}
-            </select>
+              loading={loadingStores}
+              disabled={!enabledStores.includes('changomas')}
+              onChange={(id) => {
+                setChangoSucursalId(id)
+                changoSucursalIdRef.current = id
+                applySucursalCp(changoStores.find((s) => s.id === id))
+              }}
+            />
             {selectedChango?.address ? (
               <p className="mt-1 text-xs text-muted">
                 {selectedChango.address}
@@ -906,27 +885,18 @@ export function ComparatorPage() {
             ) : null}
           </div>
           <div className={!enabledStores.includes('vea') ? 'opacity-45' : undefined}>
-            <label htmlFor="suc-vea" className={fieldLabel()}>
-              Sucursal Vea
-            </label>
-            <select
-              id="suc-vea"
-              className={fieldInput()}
+            <SucursalCombobox
+              label="Sucursal Vea"
+              stores={veaStores}
               value={veaSucursalId}
-              onChange={(e) => setVeaSucursalId(e.target.value)}
-              disabled={!enabledStores.includes('vea') || loadingStores || veaStores.length === 0}
-            >
-              {veaStores.length === 0 ? (
-                <option value="">{loadingStores ? 'Cargando…' : 'Ingresá un CP para listar'}</option>
-              ) : (
-                veaStores.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.nombre}
-                    {s.distanceKm != null ? ` · ${s.distanceKm.toFixed(1)} km` : s.city ? ` · ${s.city}` : ''}
-                  </option>
-                ))
-              )}
-            </select>
+              loading={loadingStores}
+              disabled={!enabledStores.includes('vea')}
+              onChange={(id) => {
+                setVeaSucursalId(id)
+                veaSucursalIdRef.current = id
+                applySucursalCp(veaStores.find((s) => s.id === id))
+              }}
+            />
             {selectedVea?.address ? (
               <p className="mt-1 text-xs text-muted">
                 {selectedVea.address}
@@ -935,27 +905,19 @@ export function ComparatorPage() {
             ) : null}
           </div>
           <div className={!enabledStores.includes('coto') ? 'opacity-45' : undefined}>
-            <label htmlFor="suc-coto" className={fieldLabel()}>
-              Sucursal Coto
-            </label>
-            <select
-              id="suc-coto"
-              className={fieldInput()}
+            <SucursalCombobox
+              label="Sucursal Coto"
+              stores={cotoStores}
               value={cotoSucursalId}
-              onChange={(e) => setCotoSucursalId(e.target.value)}
-              disabled={!enabledStores.includes('coto') || cotoStores.length === 0}
-            >
-              {cotoStores.length === 0 ? (
-                <option value="">Sin sucursales Coto</option>
-              ) : (
-                cotoStores.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.nombre}
-                    {s.city ? ` · ${s.city}` : ''}
-                  </option>
-                ))
-              )}
-            </select>
+              loading={loadingStores}
+              disabled={!enabledStores.includes('coto')}
+              emptyHint="Sin sucursales Coto"
+              onChange={(id) => {
+                setCotoSucursalId(id)
+                cotoSucursalIdRef.current = id
+                applySucursalCp(cotoStores.find((s) => s.id === id))
+              }}
+            />
             {selectedCoto?.address ? (
               <p className="mt-1 text-xs text-muted">
                 {selectedCoto.address}
@@ -963,11 +925,25 @@ export function ComparatorPage() {
               </p>
             ) : null}
           </div>
+          <div className={!enabledStores.includes('carrefour') ? 'opacity-45' : undefined}>
+            <SucursalCombobox
+              label="Sucursal Carrefour"
+              stores={carrefourStores}
+              value={carrefourSucursalId}
+              loading={loadingStores}
+              disabled={!enabledStores.includes('carrefour')}
+              onChange={(id) => {
+                setCarrefourSucursalId(id)
+                carrefourSucursalIdRef.current = id
+                applySucursalCp(carrefourStores.find((s) => s.id === id))
+              }}
+            />
+          </div>
         </div>
 
         <p className="mt-3 text-xs text-muted">
-          El CP lista sucursales cercanas (Jumbo/Chango/Vea). Coto Mendoza = suc. 209. El precio sale
-          de la sucursal elegida. “Ver” no lleva tu sucursal: elegila también en su web.
+          Escribí en el combo para filtrar por nombre, ciudad o CP. El precio sale de la sucursal
+          elegida. “Ver” no lleva tu local: elegilo también en su web.
         </p>
 
         <div className="mt-4 flex flex-col gap-3 sm:flex-row sm:flex-wrap">
@@ -979,7 +955,7 @@ export function ComparatorPage() {
               onChange={(e) => setEnrichPdp(e.target.checked)}
             />
             <span>
-              Chango: leer fichas (más lento) para confirmar promos “llevando N”. Off = precio regional del listado.
+              Chango/Carrefour: leer fichas (más lento) para confirmar promos “llevando N”.
             </span>
           </label>
           <label className="flex items-start gap-2 text-sm text-muted">

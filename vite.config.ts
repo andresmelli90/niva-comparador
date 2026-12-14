@@ -8,7 +8,7 @@ import { forwardVtex, storeKeyFromProxyPrefix } from './server/vtexProxy.mjs'
 // @ts-expect-error sin tipos para .mjs
 import { forwardCoto } from './server/cotoProxy.mjs'
 
-const PREFIXES = ['/vtex/jumbo', '/vtex/changomas', '/vtex/vea']
+const PREFIXES = ['/vtex/jumbo', '/vtex/changomas', '/vtex/vea', '/vtex/carrefour']
 
 function vtexDevProxy(): Plugin {
   return {

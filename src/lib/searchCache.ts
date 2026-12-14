@@ -13,6 +13,7 @@ export type SearchCacheKeyInput = {
   changoSellers?: string[] | null
   veaSeller?: string | null
   cotoStore?: string | null
+  carrefourSeller?: string | null
   jumboGeo?: string | null
   veaGeo?: string | null
 }
@@ -46,6 +47,7 @@ export function buildSearchCacheKey(input: SearchCacheKeyInput): string {
     `v:${norm(input.veaSeller)}`,
     `vg:${norm(input.veaGeo)}`,
     `o:${norm(input.cotoStore)}`,
+    `cf:${norm(input.carrefourSeller)}`,
   ].join('|')
 }
 
