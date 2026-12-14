@@ -1,4 +1,4 @@
-import { Download, ExternalLink, LoaderCircle, Plus, RefreshCw, Search } from 'lucide-react'
+import { Check, Copy, Download, ExternalLink, LoaderCircle, Plus, RefreshCw, Search } from 'lucide-react'
 import { memo, useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { ProductThumb } from '../components/ProductThumb'
@@ -17,6 +17,11 @@ import {
   SEARCH_CACHE_TTL_MS,
   setSearchCache,
 } from '../lib/searchCache'
+import {
+  buildComparisonSearchParams,
+  comparisonShareHref,
+  parseComparisonSearchParams,
+} from '../lib/shareComparison'
 import {
   persistEnabledStores,
   readEnabledStores,
@@ -276,17 +281,26 @@ const ProductQueryInput = memo(function ProductQueryInput({
 })
 
 export function ComparatorPage() {
-  const [searchParams, setSearchParams] = useSearchParams()
-  const initialQ = searchParams.get('q') ?? ''
-  const initialCp = searchParams.get('cp') || readStoredCp()
+  const [, setSearchParams] = useSearchParams()
+  const sharedBoot = useRef(parseComparisonSearchParams(new URLSearchParams(window.location.search))).current
   const storedSucursales = readStoredSucursalIds()
+  const initialQ = sharedBoot.q
+  const initialCp = sharedBoot.cp || readStoredCp()
+  const initialSucursales = {
+    jumbo: sharedBoot.sucursales.jumbo || storedSucursales.jumbo,
+    changomas: sharedBoot.sucursales.changomas || storedSucursales.changomas,
+    vea: sharedBoot.sucursales.vea || storedSucursales.vea,
+    coto: sharedBoot.sucursales.coto || storedSucursales.coto,
+  }
   const [postalCode, setPostalCode] = useState(initialCp)
-  const [limit, setLimit] = useState(12)
+  const [limit, setLimit] = useState(sharedBoot.limit || 12)
   /** On por defecto: Chango lee fichas para promos “llevando N” (más lento). */
   const [enrichPdp, setEnrichPdp] = useState(true)
   const [onlyPaired, setOnlyPaired] = useState(false)
   const [categoryFilter, setCategoryFilter] = useState<NivaCategoryId | 'all'>('all')
-  const [enabledStores, setEnabledStores] = useState<StoreId[]>(readEnabledStores)
+  const [enabledStores, setEnabledStores] = useState<StoreId[]>(
+    () => sharedBoot.stores || readEnabledStores(),
+  )
   const [loading, setLoading] = useState(false)
   const [loadingStores, setLoadingStores] = useState(false)
   /** Tiendas aún consultando en la búsqueda actual (spinner por precio). */
@@ -298,15 +312,18 @@ export function ComparatorPage() {
   const [lastCp, setLastCp] = useState('')
   /** Si hay resultados en cache: timestamp de cuando se guardaron. */
   const [cacheSavedAt, setCacheSavedAt] = useState<number | null>(null)
+  const [linkCopied, setLinkCopied] = useState(false)
   const [jumboStores, setJumboStores] = useState<Sucursal[]>([])
   const [changoStores, setChangoStores] = useState<Sucursal[]>([])
   const [veaStores, setVeaStores] = useState<Sucursal[]>([])
   const [cotoStores, setCotoStores] = useState<Sucursal[]>([])
-  const [jumboSucursalId, setJumboSucursalId] = useState(storedSucursales.jumbo)
-  const [changoSucursalId, setChangoSucursalId] = useState(storedSucursales.changomas)
-  const [veaSucursalId, setVeaSucursalId] = useState(storedSucursales.vea)
-  const [cotoSucursalId, setCotoSucursalId] = useState(storedSucursales.coto)
+  const [jumboSucursalId, setJumboSucursalId] = useState(initialSucursales.jumbo)
+  const [changoSucursalId, setChangoSucursalId] = useState(initialSucursales.changomas)
+  const [veaSucursalId, setVeaSucursalId] = useState(initialSucursales.vea)
+  const [cotoSucursalId, setCotoSucursalId] = useState(initialSucursales.coto)
   const abortRef = useRef<AbortController | null>(null)
+  const storesHydratedRef = useRef(false)
+  const pendingShareQueryRef = useRef(initialQ)
   const enrichPdpRef = useRef(enrichPdp)
   const limitRef = useRef(limit)
   const cpRef = useRef(postalCode)
@@ -397,6 +414,7 @@ export function ComparatorPage() {
       if (result.error) {
         setWarnings((w) => [...w.filter((x) => !x.includes('sucursales')), result.error!])
       }
+      storesHydratedRef.current = true
       return {
         jumbo: result.jumbo.find((s) => s.id === nextJumboId),
         changomas: result.changomas.find((s) => s.id === nextChangoId),
@@ -405,6 +423,7 @@ export function ComparatorPage() {
       }
     } catch (err) {
       if (err instanceof DOMException && err.name === 'AbortError') return {}
+      storesHydratedRef.current = true
       setWarnings((w) => [
         ...w.filter((x) => !x.includes('sucursales')),
         err instanceof Error ? err.message : 'No se pudieron cargar sucursales',
@@ -412,6 +431,37 @@ export function ComparatorPage() {
       return {}
     } finally {
       if (!signal?.aborted) setLoadingStores(false)
+    }
+  }
+
+  function currentShareState(q = lastQuery || initialQ) {
+    return {
+      q,
+      cp: cpRef.current,
+      stores: enabledStoresRef.current,
+      sucursales: {
+        jumbo: jumboSucursalIdRef.current,
+        changomas: changoSucursalIdRef.current,
+        vea: veaSucursalIdRef.current,
+        coto: cotoSucursalIdRef.current,
+      },
+      limit: limitRef.current,
+    }
+  }
+
+  function syncShareUrl(q = lastQuery || initialQ) {
+    setSearchParams(buildComparisonSearchParams(currentShareState(q)), { replace: true })
+  }
+
+  async function handleCopyShareLink() {
+    const href = comparisonShareHref(currentShareState(lastQuery || initialQ))
+    syncShareUrl(lastQuery || initialQ)
+    try {
+      await navigator.clipboard.writeText(href)
+      setLinkCopied(true)
+      window.setTimeout(() => setLinkCopied(false), 1600)
+    } catch {
+      window.prompt('Copiá el link:', href)
     }
   }
 
@@ -465,9 +515,7 @@ export function ComparatorPage() {
       veaGeo: vea?.geoCoordinates,
     })
 
-    const nextParams: Record<string, string> = { q: trimmed }
-    if (cp) nextParams.cp = cp
-    setSearchParams(nextParams, { replace: true })
+    setSearchParams(buildComparisonSearchParams(currentShareState(trimmed)), { replace: true })
 
     const warn: string[] = []
     const selected = [
@@ -609,6 +657,13 @@ export function ComparatorPage() {
   }
 
   useEffect(() => {
+    // Persistí prefs del link compartido para Simular / Descuentos.
+    if (initialCp) writeStoredCp(initialCp)
+    writeStoredSucursalIds(initialSucursales)
+    if (sharedBoot.stores) persistEnabledStores(sharedBoot.stores)
+  }, [])
+
+  useEffect(() => {
     const ac = new AbortController()
     void loadSucursales(initialCp, ac.signal)
     return () => ac.abort()
@@ -623,10 +678,17 @@ export function ComparatorPage() {
       void listAllSucursales({ postalCode: '' }).then((r) => {
         setCotoStores(r.coto)
         cotoStoresRef.current = r.coto
-        if (!cotoSucursalIdRef.current && r.coto[0]) {
+        if (cotoSucursalIdRef.current) {
+          const keep = r.coto.some((s) => s.id === cotoSucursalIdRef.current)
+          if (!keep && r.coto[0]) {
+            setCotoSucursalId(r.coto[0].id)
+            cotoSucursalIdRef.current = r.coto[0].id
+          }
+        } else if (r.coto[0]) {
           setCotoSucursalId(r.coto[0].id)
           cotoSucursalIdRef.current = r.coto[0].id
         }
+        storesHydratedRef.current = true
       })
       return
     }
@@ -639,6 +701,18 @@ export function ComparatorPage() {
       window.clearTimeout(t)
     }
   }, [cpDigits, cpReady])
+
+  // Link compartido con ?q=… → buscar una vez (espera el debounce de CP/sucursales).
+  useEffect(() => {
+    if (!pendingShareQueryRef.current || loadingStores || !storesHydratedRef.current) return
+    const t = window.setTimeout(() => {
+      const q = pendingShareQueryRef.current
+      if (!q || loadingStores) return
+      pendingShareQueryRef.current = ''
+      void runSearch(q)
+    }, 420)
+    return () => window.clearTimeout(t)
+  }, [loadingStores, jumboStores, changoStores, veaStores, cotoStores])
 
   function handleExport() {
     if (!visible.length) return
@@ -671,7 +745,8 @@ export function ComparatorPage() {
       <div>
         <h1 className="font-display text-3xl font-bold tracking-tight sm:text-4xl">Comparar precios</h1>
         <p className="mt-2 max-w-2xl text-sm text-muted sm:text-base">
-          Jumbo, Chango Más, Vea y Coto por sucursal. Matching por EAN / nombre.
+          Jumbo, Chango Más, Vea y Coto por sucursal. Matching por EAN / nombre. Usá Compartir
+          para mandar la misma búsqueda con CP y locales.
         </p>
       </div>
 
@@ -972,6 +1047,15 @@ export function ComparatorPage() {
           )}
         </div>
         <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row">
+          <button
+            type="button"
+            className={btnGhost('w-full sm:w-auto')}
+            onClick={() => void handleCopyShareLink()}
+            title="Copia un link con producto, CP, supers y sucursales"
+          >
+            {linkCopied ? <Check className="size-4" /> : <Copy className="size-4" />}
+            {linkCopied ? 'Link copiado' : 'Compartir'}
+          </button>
           <button
             type="button"
             className={btnGhost('w-full sm:w-auto')}
