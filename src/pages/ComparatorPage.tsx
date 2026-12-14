@@ -1,4 +1,4 @@
-import { Check, Copy, Download, ExternalLink, LoaderCircle, Plus, RefreshCw, Search } from 'lucide-react'
+import { Check, Download, ExternalLink, LoaderCircle, Plus, RefreshCw, Search, Share2 } from 'lucide-react'
 import { memo, useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { ProductThumb } from '../components/ProductThumb'
@@ -21,7 +21,9 @@ import {
   buildComparisonSearchParams,
   comparisonShareHref,
   parseComparisonSearchParams,
+  shareOrCopyLink,
 } from '../lib/shareComparison'
+import { APP_NAME } from '../lib/brand'
 import {
   persistEnabledStores,
   readEnabledStores,
@@ -312,7 +314,7 @@ export function ComparatorPage() {
   const [lastCp, setLastCp] = useState('')
   /** Si hay resultados en cache: timestamp de cuando se guardaron. */
   const [cacheSavedAt, setCacheSavedAt] = useState<number | null>(null)
-  const [linkCopied, setLinkCopied] = useState(false)
+  const [shareFeedback, setShareFeedback] = useState<'shared' | 'copied' | null>(null)
   const [jumboStores, setJumboStores] = useState<Sucursal[]>([])
   const [changoStores, setChangoStores] = useState<Sucursal[]>([])
   const [veaStores, setVeaStores] = useState<Sucursal[]>([])
@@ -453,15 +455,22 @@ export function ComparatorPage() {
     setSearchParams(buildComparisonSearchParams(currentShareState(q)), { replace: true })
   }
 
-  async function handleCopyShareLink() {
-    const href = comparisonShareHref(currentShareState(lastQuery || initialQ))
-    syncShareUrl(lastQuery || initialQ)
-    try {
-      await navigator.clipboard.writeText(href)
-      setLinkCopied(true)
-      window.setTimeout(() => setLinkCopied(false), 1600)
-    } catch {
-      window.prompt('Copiá el link:', href)
+  async function handleShareLink() {
+    const q = lastQuery || initialQ
+    const state = currentShareState(q)
+    const href = comparisonShareHref(state)
+    syncShareUrl(q)
+    const result = await shareOrCopyLink({
+      href,
+      title: q ? `${APP_NAME}: ${q}` : APP_NAME,
+      text: q
+        ? `Compará precios de “${q}” en Jumbo, Chango Más, Vea y Coto`
+        : 'Compará precios de supermercado',
+    })
+    if (result === 'cancelled') return
+    if (result === 'shared' || result === 'copied' || result === 'prompted') {
+      setShareFeedback(result === 'shared' ? 'shared' : 'copied')
+      window.setTimeout(() => setShareFeedback(null), 1600)
     }
   }
 
@@ -740,8 +749,10 @@ export function ComparatorPage() {
     })
   }
 
+  const showMobileShareBar = Boolean(lastQuery || items.length > 0)
+
   return (
-    <div className="space-y-6">
+    <div className={`space-y-6 ${showMobileShareBar ? 'pb-24 sm:pb-0' : ''}`}>
       <div>
         <h1 className="font-display text-3xl font-bold tracking-tight sm:text-4xl">Comparar precios</h1>
         <p className="mt-2 max-w-2xl text-sm text-muted sm:text-base">
@@ -1049,16 +1060,20 @@ export function ComparatorPage() {
         <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row">
           <button
             type="button"
-            className={btnGhost('w-full sm:w-auto')}
-            onClick={() => void handleCopyShareLink()}
-            title="Copia un link con producto, CP, supers y sucursales"
+            className={btnGhost('hidden h-11 w-full sm:inline-flex sm:w-auto')}
+            onClick={() => void handleShareLink()}
+            title="Compartir link con producto, CP, supers y sucursales"
           >
-            {linkCopied ? <Check className="size-4" /> : <Copy className="size-4" />}
-            {linkCopied ? 'Link copiado' : 'Compartir'}
+            {shareFeedback ? <Check className="size-4" /> : <Share2 className="size-4" />}
+            {shareFeedback === 'shared'
+              ? 'Compartido'
+              : shareFeedback === 'copied'
+                ? 'Link copiado'
+                : 'Compartir'}
           </button>
           <button
             type="button"
-            className={btnGhost('w-full sm:w-auto')}
+            className={btnGhost('h-11 w-full sm:w-auto')}
             disabled={!lastQuery || loading}
             onClick={() => void runSearch(lastQuery, undefined, true)}
             title="Vuelve a consultar las tiendas (ignora el cache)"
@@ -1068,7 +1083,7 @@ export function ComparatorPage() {
           </button>
           <button
             type="button"
-            className={btnGhost('w-full sm:w-auto')}
+            className={btnGhost('h-11 w-full sm:w-auto')}
             disabled={!visible.length || loading}
             onClick={handleExport}
           >
@@ -1077,6 +1092,23 @@ export function ComparatorPage() {
           </button>
         </div>
       </div>
+
+      {showMobileShareBar ? (
+        <div className="fixed inset-x-0 bottom-0 z-30 border-t border-line bg-paper/95 p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur sm:hidden">
+          <button
+            type="button"
+            className={btnPrimary('h-12 w-full text-base')}
+            onClick={() => void handleShareLink()}
+          >
+            {shareFeedback ? <Check className="size-4" /> : <Share2 className="size-4" />}
+            {shareFeedback === 'shared'
+              ? 'Compartido'
+              : shareFeedback === 'copied'
+                ? 'Link copiado'
+                : 'Compartir comparación'}
+          </button>
+        </div>
+      ) : null}
 
       {error && (
         <div className="rounded-xl border border-danger/20 bg-danger-soft px-4 py-3 text-sm text-danger">

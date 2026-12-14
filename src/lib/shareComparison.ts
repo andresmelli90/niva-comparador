@@ -77,3 +77,46 @@ export function comparisonShareHref(state: ComparisonShareState, origin = window
   const qs = sp.toString()
   return qs ? `${origin}/app?${qs}` : `${origin}/app`
 }
+
+export type ShareLinkResult = 'shared' | 'copied' | 'prompted' | 'cancelled'
+
+/**
+ * Preferí el sheet nativo (WhatsApp, etc.) en móvil; si no hay, copiá al portapapeles.
+ */
+export async function shareOrCopyLink(opts: {
+  href: string
+  title: string
+  text?: string
+}): Promise<ShareLinkResult> {
+  const { href, title, text } = opts
+
+  if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+    try {
+      const full: ShareData = { title, url: href, ...(text ? { text } : {}) }
+      const basic: ShareData = { title, url: href }
+      const payload =
+        typeof navigator.canShare !== 'function'
+          ? full
+          : navigator.canShare(full)
+            ? full
+            : navigator.canShare(basic)
+              ? basic
+              : null
+      if (payload) {
+        await navigator.share(payload)
+        return 'shared'
+      }
+    } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') return 'cancelled'
+      // cae a clipboard
+    }
+  }
+
+  try {
+    await navigator.clipboard.writeText(href)
+    return 'copied'
+  } catch {
+    window.prompt('Copiá el link:', href)
+    return 'prompted'
+  }
+}
