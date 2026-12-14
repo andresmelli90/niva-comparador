@@ -54,11 +54,13 @@ function StorePriceRow({
   product,
   isBest,
   showName,
+  isLoading,
 }: {
   storeId: StoreId
   product: StoreProduct | undefined
   isBest: boolean
   showName?: boolean
+  isLoading?: boolean
 }) {
   const storeName = STORES[storeId].nombre
 
@@ -66,7 +68,14 @@ function StorePriceRow({
     return (
       <div className="flex items-center justify-between gap-3 rounded-xl px-3 py-2.5">
         <span className="text-sm font-semibold text-muted">{storeName}</span>
-        <span className="text-sm text-muted">—</span>
+        {isLoading ? (
+          <span className="inline-flex items-center gap-1.5 text-xs text-muted">
+            <LoaderCircle className="size-3.5 animate-spin" />
+            Cargando
+          </span>
+        ) : (
+          <span className="text-sm text-muted">—</span>
+        )}
       </div>
     )
   }
@@ -162,9 +171,11 @@ function StorePriceRow({
 const ComparisonCard = memo(function ComparisonCard({
   row,
   enabledStores,
+  loadingStores,
 }: {
   row: MatchedRow
   enabledStores: StoreId[]
+  loadingStores: Partial<Record<StoreId, boolean>>
 }) {
   const [added, setAdded] = useState(false)
   const best = row.mejorTienda
@@ -236,6 +247,7 @@ const ComparisonCard = memo(function ComparisonCard({
             product={row.byStore[id]}
             isBest={showBest && best === id}
             showName={namesDiffer}
+            isLoading={Boolean(loadingStores[id])}
           />
         ))}
       </div>
@@ -276,6 +288,8 @@ export function ComparatorPage() {
   const [enabledStores, setEnabledStores] = useState<StoreId[]>(readEnabledStores)
   const [loading, setLoading] = useState(false)
   const [loadingStores, setLoadingStores] = useState(false)
+  /** Tiendas aún consultando en la búsqueda actual (spinner por precio). */
+  const [storeLoading, setStoreLoading] = useState<Partial<Record<StoreId, boolean>>>({})
   const [error, setError] = useState<string | null>(null)
   const [warnings, setWarnings] = useState<string[]>([])
   const [items, setItems] = useState<StoreProduct[]>([])
@@ -487,6 +501,7 @@ export function ComparatorPage() {
       const cached = getSearchCache(cacheKey)
       if (cached) {
         setItems(cached.items)
+        setStoreLoading({})
         setLastQuery(trimmed)
         setLastCp(cp)
         setCacheSavedAt(cached.savedAt)
@@ -511,11 +526,17 @@ export function ComparatorPage() {
     signal?.addEventListener('abort', onOuterAbort)
     if (signal?.aborted) ac.abort()
 
+    const pending: Partial<Record<StoreId, boolean>> = {}
+    for (const id of enabled) pending[id] = true
+
     setLoading(true)
     setError(null)
-    setWarnings([])
+    setWarnings([...warn])
     setCacheSavedAt(null)
     setItems([])
+    setStoreLoading(pending)
+    setLastQuery(trimmed)
+    setLastCp(cp)
 
     try {
       const result = await searchAllStores({
@@ -546,14 +567,24 @@ export function ComparatorPage() {
         },
         jumboPromoSellerId: jumbo?.sellerIds[0] || null,
         signal: ac.signal,
+        onStoreResult: (storeResult) => {
+          if (ac.signal.aborted) return
+          setItems((prev) => {
+            const without = prev.filter((p) => p.storeId !== storeResult.id)
+            return [...without, ...storeResult.items]
+          })
+          setStoreLoading((prev) => ({ ...prev, [storeResult.id]: false }))
+          if (storeResult.error) {
+            setWarnings((w) => [...w.filter((x) => x !== storeResult.error), storeResult.error!])
+          }
+        },
       })
       if (ac.signal.aborted) return
       const errorMessages = result.errors.map((e) => e.message)
       const savedAt = Date.now()
       setSearchCache(cacheKey, { items: result.items, errorMessages })
       setItems(result.items)
-      setLastQuery(trimmed)
-      setLastCp(cp)
+      setStoreLoading({})
       setCacheSavedAt(savedAt)
       setWarnings([...warn, ...errorMessages])
       if (result.items.length === 0) {
@@ -564,11 +595,15 @@ export function ComparatorPage() {
     } catch (err) {
       if (ac.signal.aborted || (err instanceof DOMException && err.name === 'AbortError')) return
       setItems([])
+      setStoreLoading({})
       setCacheSavedAt(null)
       setError(err instanceof Error ? err.message : 'No se pudo buscar en las tiendas.')
     } finally {
       signal?.removeEventListener('abort', onOuterAbort)
-      if (abortRef.current === ac) setLoading(false)
+      if (abortRef.current === ac) {
+        setLoading(false)
+        setStoreLoading({})
+      }
     }
   }
 
@@ -974,7 +1009,7 @@ export function ComparatorPage() {
         <div className={panel('px-4 py-12 text-center text-muted')}>
           <span className="inline-flex items-center gap-2">
             <LoaderCircle className="size-4 animate-spin" />
-            Consultando Jumbo, Chango Más, Vea y Coto…
+            Consultando supermercados…
           </span>
         </div>
       )}
@@ -990,7 +1025,12 @@ export function ComparatorPage() {
       {visible.length > 0 && (
         <div className="flex flex-col gap-3 sm:gap-4">
           {visible.map((row) => (
-            <ComparisonCard key={row.id} row={row} enabledStores={enabledStores} />
+            <ComparisonCard
+              key={row.id}
+              row={row}
+              enabledStores={enabledStores}
+              loadingStores={storeLoading}
+            />
           ))}
         </div>
       )}

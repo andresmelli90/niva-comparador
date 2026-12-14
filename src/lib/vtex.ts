@@ -954,6 +954,12 @@ export async function searchStoreProducts(opts: SearchStoreOptions): Promise<Sto
   return normalized
 }
 
+export type StoreSearchResult = {
+  id: StoreId
+  items: StoreProduct[]
+  error: string | null
+}
+
 export type SearchAllOptions = {
   query: string
   stores?: StoreId[]
@@ -970,6 +976,8 @@ export type SearchAllOptions = {
   jumboPromoSellerId?: string | null
   /** CP efectivo por tienda (de la sucursal). */
   postalCodeByStore?: Partial<Record<StoreId, string>>
+  /** Callback al terminar cada tienda (resultados progresivos). */
+  onStoreResult?: (result: StoreSearchResult) => void
   signal?: AbortSignal
 }
 
@@ -980,6 +988,7 @@ export async function searchAllStores(opts: SearchAllOptions): Promise<{
   const stores = opts.stores ?? (Object.keys(STORES) as StoreId[])
   const results = await Promise.all(
     stores.map(async (id) => {
+      let result: StoreSearchResult
       try {
         const items = await searchStoreProducts({
           store: id,
@@ -995,15 +1004,17 @@ export async function searchAllStores(opts: SearchAllOptions): Promise<{
             null,
           signal: opts.signal,
         })
-        return { id, items, error: null as string | null }
+        result = { id, items, error: null }
       } catch (err) {
         if (err instanceof DOMException && err.name === 'AbortError') throw err
-        return {
+        result = {
           id,
-          items: [] as StoreProduct[],
+          items: [],
           error: err instanceof Error ? err.message : 'Error desconocido',
         }
       }
+      opts.onStoreResult?.(result)
+      return result
     }),
   )
 
