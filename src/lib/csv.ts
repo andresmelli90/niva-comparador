@@ -67,6 +67,10 @@ export function matchedRowsToCsv(rows: MatchedRow[]): string {
     'vea_efectivo',
     'vea_promo',
     'vea_link',
+    'coto_lista',
+    'coto_efectivo',
+    'coto_promo',
+    'coto_link',
     'mejor_tienda',
     'mejor_precio',
     'ahorro',
@@ -76,6 +80,7 @@ export function matchedRowsToCsv(rows: MatchedRow[]): string {
     const j = r.byStore.jumbo
     const c = r.byStore.changomas
     const v = r.byStore.vea
+    const o = r.byStore.coto
     return [
       r.kind,
       r.ean,
@@ -93,6 +98,10 @@ export function matchedRowsToCsv(rows: MatchedRow[]): string {
       effectiveUnitPrice(v) ?? '',
       v?.promo?.tipo ?? '',
       v?.link ?? '',
+      o?.precio_lista ?? '',
+      effectiveUnitPrice(o) ?? '',
+      o?.promo?.tipo ?? '',
+      o?.link ?? '',
       r.mejorTienda ? STORES[r.mejorTienda].nombre : '',
       r.mejorPrecio ?? '',
       r.ahorro ?? '',

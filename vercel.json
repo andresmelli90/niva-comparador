@@ -7,7 +7,11 @@
       "destination": "/api/vtex-proxy?store=:store&path=:path*"
     },
     {
-      "source": "/((?!assets/|favicon.svg|icons.svg|vtex/|api/).*)",
+      "source": "/coto/:path*",
+      "destination": "/api/coto-proxy?path=:path*"
+    },
+    {
+      "source": "/((?!assets/|favicon.svg|icons.svg|vtex/|coto/|api/).*)",
       "destination": "/index.html"
     }
   ],
@@ -18,6 +22,10 @@
     },
     {
       "source": "/vtex/(.*)",
+      "headers": [{ "key": "Cache-Control", "value": "no-store" }]
+    },
+    {
+      "source": "/coto/(.*)",
       "headers": [{ "key": "Cache-Control", "value": "no-store" }]
     },
     {

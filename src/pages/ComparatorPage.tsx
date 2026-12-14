@@ -1,6 +1,13 @@
-import { Download, ExternalLink, LoaderCircle, RefreshCw, Search } from 'lucide-react'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { Download, ExternalLink, LoaderCircle, Plus, RefreshCw, Search } from 'lucide-react'
+import { memo, useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
+import { ProductThumb } from '../components/ProductThumb'
+import { addFromMatchedRow } from '../lib/cart'
+import {
+  NIVA_CATEGORIES,
+  nivaCategoryName,
+  type NivaCategoryId,
+} from '../lib/categories'
 import { downloadCsv, matchedRowsToCsv } from '../lib/csv'
 import { matchProducts, matchStats, type MatchedRow } from '../lib/match'
 import {
@@ -10,42 +17,25 @@ import {
   SEARCH_CACHE_TTL_MS,
   setSearchCache,
 } from '../lib/searchCache'
+import {
+  persistEnabledStores,
+  readEnabledStores,
+  readStoredCp,
+  readStoredSucursalIds,
+  writeStoredCp,
+  writeStoredSucursalIds,
+} from '../lib/prefs'
 import { listAllSucursales, type Sucursal } from '../lib/stores'
 import {
   effectiveUnitPrice,
   formatArs,
   searchAllStores,
+  STORE_IDS,
   STORES,
   type StoreId,
   type StoreProduct,
 } from '../lib/vtex'
 import { btnGhost, btnPrimary, fieldInput, fieldLabel, panel } from '../lib/ui'
-
-const CP_STORAGE_KEY = 'niva-comparador-cp'
-const SUCURSAL_STORAGE_KEY = 'niva-comparador-sucursales'
-
-function readStoredCp(): string {
-  try {
-    return localStorage.getItem(CP_STORAGE_KEY) || ''
-  } catch {
-    return ''
-  }
-}
-
-function readStoredSucursalIds(): { jumbo: string; changomas: string; vea: string } {
-  try {
-    const raw = localStorage.getItem(SUCURSAL_STORAGE_KEY)
-    if (!raw) return { jumbo: '', changomas: '', vea: '' }
-    const parsed = JSON.parse(raw) as { jumbo?: string; changomas?: string; vea?: string }
-    return {
-      jumbo: parsed.jumbo || '',
-      changomas: parsed.changomas || '',
-      vea: parsed.vea || '',
-    }
-  } catch {
-    return { jumbo: '', changomas: '', vea: '' }
-  }
-}
 
 function kindLabel(kind: MatchedRow['kind']) {
   if (kind === 'ean') return 'EAN'
@@ -169,36 +159,67 @@ function StorePriceRow({
   )
 }
 
-function ComparisonCard({ row }: { row: MatchedRow }) {
+const ComparisonCard = memo(function ComparisonCard({
+  row,
+  enabledStores,
+}: {
+  row: MatchedRow
+  enabledStores: StoreId[]
+}) {
+  const [added, setAdded] = useState(false)
   const best = row.mejorTienda
-  const names = [
-    row.byStore.jumbo?.nombre,
-    row.byStore.changomas?.nombre,
-    row.byStore.vea?.nombre,
-  ]
+  const names = enabledStores
+    .map((id) => row.byStore[id]?.nombre)
     .filter(Boolean)
     .map((n) => n!.trim().toLowerCase())
   const namesDiffer = names.length >= 2 && new Set(names).size > 1
-  const showBest = Boolean(best) && row.kind !== 'solo'
+  const showBest = Boolean(best) && row.kind !== 'solo' && enabledStores.includes(best!)
+  const canAdd = enabledStores.some((id) => {
+    const p = row.byStore[id]
+    return p != null && p.disponible && effectiveUnitPrice(p) != null
+  })
+
+  function handleAdd() {
+    if (!canAdd) return
+    addFromMatchedRow(row, 1)
+    setAdded(true)
+    window.setTimeout(() => setAdded(false), 1200)
+  }
 
   return (
     <article className={panel('overflow-hidden')}>
       <header className="border-b border-line px-4 py-3 sm:px-5">
         <div className="flex items-start justify-between gap-3">
-          <div className="min-w-0">
-            <h2 className="text-base font-semibold leading-snug text-ink sm:text-lg">
-              {row.nombre}
-            </h2>
-            <p className="mt-1 text-xs text-muted sm:text-sm">
-              {row.marca}
-              {row.ean ? ` · EAN ${row.ean}` : ''}
-            </p>
+          <div className="flex min-w-0 items-start gap-3">
+            <ProductThumb src={row.imagen} alt={row.nombre} />
+            <div className="min-w-0">
+              <h2 className="text-base font-semibold leading-snug text-ink sm:text-lg">
+                {row.nombre}
+              </h2>
+              <p className="mt-1 text-xs text-muted sm:text-sm">
+                {row.marca}
+                {row.ean ? ` · EAN ${row.ean}` : ''}
+                {row.categoriaNiva ? ` · ${nivaCategoryName(row.categoriaNiva)}` : ''}
+              </p>
+            </div>
           </div>
-          <span
-            className={`shrink-0 rounded-lg px-2 py-1 text-[11px] font-semibold uppercase tracking-wide ${kindBadgeClass(row.kind)}`}
-          >
-            {kindLabel(row.kind)}
-          </span>
+          <div className="flex shrink-0 flex-col items-end gap-2">
+            <span
+              className={`rounded-lg px-2 py-1 text-[11px] font-semibold uppercase tracking-wide ${kindBadgeClass(row.kind)}`}
+            >
+              {kindLabel(row.kind)}
+            </span>
+            {canAdd ? (
+              <button
+                type="button"
+                className={btnGhost('h-8 px-2.5 text-xs')}
+                onClick={handleAdd}
+              >
+                <Plus className="size-3.5" />
+                {added ? 'Agregado' : 'Agregar'}
+              </button>
+            ) : null}
+          </div>
         </div>
         {row.ahorro != null && row.ahorro > 0 && showBest ? (
           <p className="mt-2 text-sm font-semibold text-ok">
@@ -208,7 +229,7 @@ function ComparisonCard({ row }: { row: MatchedRow }) {
       </header>
 
       <div className="divide-y divide-line/80 px-1.5 py-1.5 sm:px-2">
-        {(['jumbo', 'changomas', 'vea'] as StoreId[]).map((id) => (
+        {enabledStores.map((id) => (
           <StorePriceRow
             key={id}
             storeId={id}
@@ -220,18 +241,39 @@ function ComparisonCard({ row }: { row: MatchedRow }) {
       </div>
     </article>
   )
-}
+})
+
+/** Estado local: tipear acá no re-renderiza las cards de resultados. */
+const ProductQueryInput = memo(function ProductQueryInput({
+  defaultValue,
+}: {
+  defaultValue: string
+}) {
+  const [value, setValue] = useState(defaultValue)
+  return (
+    <input
+      id="q"
+      name="product-q"
+      className={fieldInput()}
+      value={value}
+      onChange={(e) => setValue(e.target.value)}
+      placeholder="ej. aquarius pomelo"
+      autoComplete="off"
+    />
+  )
+})
 
 export function ComparatorPage() {
   const [searchParams, setSearchParams] = useSearchParams()
-  const initialQ = searchParams.get('q') ?? 'aquarius pomelo'
+  const initialQ = searchParams.get('q') ?? ''
   const initialCp = searchParams.get('cp') || readStoredCp()
   const storedSucursales = readStoredSucursalIds()
-  const [query, setQuery] = useState(initialQ)
   const [postalCode, setPostalCode] = useState(initialCp)
   const [limit, setLimit] = useState(12)
   const [enrichPdp, setEnrichPdp] = useState(true)
   const [onlyPaired, setOnlyPaired] = useState(false)
+  const [categoryFilter, setCategoryFilter] = useState<NivaCategoryId | 'all'>('all')
+  const [enabledStores, setEnabledStores] = useState<StoreId[]>(readEnabledStores)
   const [loading, setLoading] = useState(false)
   const [loadingStores, setLoadingStores] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -244,45 +286,65 @@ export function ComparatorPage() {
   const [jumboStores, setJumboStores] = useState<Sucursal[]>([])
   const [changoStores, setChangoStores] = useState<Sucursal[]>([])
   const [veaStores, setVeaStores] = useState<Sucursal[]>([])
+  const [cotoStores, setCotoStores] = useState<Sucursal[]>([])
   const [jumboSucursalId, setJumboSucursalId] = useState(storedSucursales.jumbo)
   const [changoSucursalId, setChangoSucursalId] = useState(storedSucursales.changomas)
   const [veaSucursalId, setVeaSucursalId] = useState(storedSucursales.vea)
+  const [cotoSucursalId, setCotoSucursalId] = useState(storedSucursales.coto)
   const abortRef = useRef<AbortController | null>(null)
   const enrichPdpRef = useRef(enrichPdp)
   const limitRef = useRef(limit)
   const cpRef = useRef(postalCode)
+  const enabledStoresRef = useRef(enabledStores)
   const jumboSucursalIdRef = useRef(jumboSucursalId)
   const changoSucursalIdRef = useRef(changoSucursalId)
   const veaSucursalIdRef = useRef(veaSucursalId)
+  const cotoSucursalIdRef = useRef(cotoSucursalId)
   const jumboStoresRef = useRef(jumboStores)
   const changoStoresRef = useRef(changoStores)
   const veaStoresRef = useRef(veaStores)
+  const cotoStoresRef = useRef(cotoStores)
   enrichPdpRef.current = enrichPdp
   limitRef.current = limit
   cpRef.current = postalCode
+  enabledStoresRef.current = enabledStores
   jumboSucursalIdRef.current = jumboSucursalId
   changoSucursalIdRef.current = changoSucursalId
   veaSucursalIdRef.current = veaSucursalId
+  cotoSucursalIdRef.current = cotoSucursalId
   jumboStoresRef.current = jumboStores
   changoStoresRef.current = changoStores
   veaStoresRef.current = veaStores
+  cotoStoresRef.current = cotoStores
 
-  const matched = useMemo(() => matchProducts(items), [items])
-  const visible = useMemo(
-    () => (onlyPaired ? matched.filter((r) => r.kind !== 'solo') : matched),
-    [matched, onlyPaired],
-  )
+  const matched = useMemo(() => {
+    const enabled = new Set(enabledStores)
+    return matchProducts(items.filter((p) => enabled.has(p.storeId)))
+  }, [items, enabledStores])
+  const categoriesInResults = useMemo(() => {
+    const present = new Set(matched.map((r) => r.categoriaNiva))
+    return NIVA_CATEGORIES.filter((c) => present.has(c.id))
+  }, [matched])
+  const visible = useMemo(() => {
+    let rows = matched
+    if (onlyPaired) rows = rows.filter((r) => r.kind !== 'solo')
+    if (categoryFilter !== 'all') {
+      rows = rows.filter((r) => r.categoriaNiva === categoryFilter)
+    }
+    return rows
+  }, [matched, onlyPaired, categoryFilter])
   const stats = useMemo(() => matchStats(matched), [matched])
   const cpDigits = postalCode.replace(/\D/g, '')
   const cpReady = cpDigits.length >= 4
   const selectedJumbo = jumboStores.find((s) => s.id === jumboSucursalId)
   const selectedChango = changoStores.find((s) => s.id === changoSucursalId)
   const selectedVea = veaStores.find((s) => s.id === veaSucursalId)
+  const selectedCoto = cotoStores.find((s) => s.id === cotoSucursalId)
 
   async function loadSucursales(
     cp: string,
     signal?: AbortSignal,
-  ): Promise<{ jumbo?: Sucursal; changomas?: Sucursal; vea?: Sucursal }> {
+  ): Promise<{ jumbo?: Sucursal; changomas?: Sucursal; vea?: Sucursal; coto?: Sucursal }> {
     setLoadingStores(true)
     try {
       const result = await listAllSucursales({ postalCode: cp, signal })
@@ -290,9 +352,11 @@ export function ComparatorPage() {
       setJumboStores(result.jumbo)
       setChangoStores(result.changomas)
       setVeaStores(result.vea)
+      setCotoStores(result.coto)
       jumboStoresRef.current = result.jumbo
       changoStoresRef.current = result.changomas
       veaStoresRef.current = result.vea
+      cotoStoresRef.current = result.coto
 
       const nextJumboId = result.jumbo.some((s) => s.id === jumboSucursalIdRef.current)
         ? jumboSucursalIdRef.current
@@ -303,12 +367,17 @@ export function ComparatorPage() {
       const nextVeaId = result.vea.some((s) => s.id === veaSucursalIdRef.current)
         ? veaSucursalIdRef.current
         : result.vea[0]?.id || ''
+      const nextCotoId = result.coto.some((s) => s.id === cotoSucursalIdRef.current)
+        ? cotoSucursalIdRef.current
+        : result.coto[0]?.id || ''
       setJumboSucursalId(nextJumboId)
       setChangoSucursalId(nextChangoId)
       setVeaSucursalId(nextVeaId)
+      setCotoSucursalId(nextCotoId)
       jumboSucursalIdRef.current = nextJumboId
       changoSucursalIdRef.current = nextChangoId
       veaSucursalIdRef.current = nextVeaId
+      cotoSucursalIdRef.current = nextCotoId
 
       if (result.error) {
         setWarnings((w) => [...w.filter((x) => !x.includes('sucursales')), result.error!])
@@ -317,6 +386,7 @@ export function ComparatorPage() {
         jumbo: result.jumbo.find((s) => s.id === nextJumboId),
         changomas: result.changomas.find((s) => s.id === nextChangoId),
         vea: result.vea.find((s) => s.id === nextVeaId),
+        coto: result.coto.find((s) => s.id === nextCotoId),
       }
     } catch (err) {
       if (err instanceof DOMException && err.name === 'AbortError') return {}
@@ -338,30 +408,44 @@ export function ComparatorPage() {
     }
 
     const cp = cpRef.current.replace(/\D/g, '').slice(0, 8)
-    const jumbo = jumboStoresRef.current.find((s) => s.id === jumboSucursalIdRef.current)
-    const chango = changoStoresRef.current.find((s) => s.id === changoSucursalIdRef.current)
-    const vea = veaStoresRef.current.find((s) => s.id === veaSucursalIdRef.current)
-    try {
-      localStorage.setItem(CP_STORAGE_KEY, cp)
-      localStorage.setItem(
-        SUCURSAL_STORAGE_KEY,
-        JSON.stringify({
-          jumbo: jumboSucursalIdRef.current,
-          changomas: changoSucursalIdRef.current,
-          vea: veaSucursalIdRef.current,
-        }),
-      )
-    } catch {
-      /* ignore */
+    const enabled = enabledStoresRef.current
+    if (enabled.length === 0) {
+      setError('Elegí al menos un supermercado.')
+      return
     }
+
+    setCategoryFilter('all')
+
+    const jumbo = enabled.includes('jumbo')
+      ? jumboStoresRef.current.find((s) => s.id === jumboSucursalIdRef.current)
+      : undefined
+    const chango = enabled.includes('changomas')
+      ? changoStoresRef.current.find((s) => s.id === changoSucursalIdRef.current)
+      : undefined
+    const vea = enabled.includes('vea')
+      ? veaStoresRef.current.find((s) => s.id === veaSucursalIdRef.current)
+      : undefined
+    const coto = enabled.includes('coto')
+      ? cotoStoresRef.current.find((s) => s.id === cotoSucursalIdRef.current)
+      : undefined
+    writeStoredCp(cp)
+    writeStoredSucursalIds({
+      jumbo: jumboSucursalIdRef.current,
+      changomas: changoSucursalIdRef.current,
+      vea: veaSucursalIdRef.current,
+      coto: cotoSucursalIdRef.current,
+    })
+    persistEnabledStores(enabled)
 
     const cacheKey = buildSearchCacheKey({
       query: trimmed,
       limit: limitRef.current,
       enrichPdp: enrichPdpRef.current,
+      stores: enabled,
       jumboSeller: jumbo?.sellerIds[0],
       changoSellers: chango?.sellerIds,
       veaSeller: vea?.sellerIds[0],
+      cotoStore: coto?.sellerIds[0],
       jumboGeo: jumbo?.geoCoordinates,
       veaGeo: vea?.geoCoordinates,
     })
@@ -371,12 +455,32 @@ export function ComparatorPage() {
     setSearchParams(nextParams, { replace: true })
 
     const warn: string[] = []
-    if (!jumbo && !chango && !vea) {
+    const selected = [
+      enabled.includes('jumbo') ? jumbo : null,
+      enabled.includes('changomas') ? chango : null,
+      enabled.includes('vea') ? vea : null,
+      enabled.includes('coto') ? coto : null,
+    ].filter((s) => s !== null)
+    const anyMissing =
+      (enabled.includes('jumbo') && !jumbo) ||
+      (enabled.includes('changomas') && !chango) ||
+      (enabled.includes('vea') && !vea) ||
+      (enabled.includes('coto') && !coto)
+    if (selected.length === 0 && enabled.length > 0) {
       warn.push('Sin sucursal: precios públicos (pueden diferir de tu retiro en tienda).')
-    } else {
-      if (!jumbo) warn.push('Sin sucursal Jumbo: se usa precio de zona/público.')
-      if (!chango) warn.push('Sin sucursal Chango Más: se usa precio de zona/público.')
-      if (!vea) warn.push('Sin sucursal Vea: se usa precio de zona/público.')
+    } else if (anyMissing) {
+      if (enabled.includes('jumbo') && !jumbo) {
+        warn.push('Sin sucursal Jumbo: se usa precio de zona/público.')
+      }
+      if (enabled.includes('changomas') && !chango) {
+        warn.push('Sin sucursal Chango Más: se usa precio de zona/público.')
+      }
+      if (enabled.includes('vea') && !vea) {
+        warn.push('Sin sucursal Vea: se usa precio de zona/público.')
+      }
+      if (enabled.includes('coto') && !coto) {
+        warn.push('Sin sucursal Coto: se omite o se usa catálogo sin filtro de local.')
+      }
     }
 
     if (!forceRefresh) {
@@ -416,6 +520,7 @@ export function ComparatorPage() {
     try {
       const result = await searchAllStores({
         query: trimmed,
+        stores: enabled,
         limit: limitRef.current,
         enrichPdp: enrichPdpRef.current,
         postalCode: cp,
@@ -423,11 +528,13 @@ export function ComparatorPage() {
           jumbo: jumbo?.postalCode || cp,
           changomas: chango?.postalCode || cp,
           vea: vea?.postalCode || cp,
+          coto: coto?.postalCode || cp,
         },
         sellersByStore: {
           jumbo: jumbo?.sellerIds,
           changomas: chango?.sellerIds,
           vea: vea?.sellerIds,
+          coto: coto?.sellerIds,
         },
         geoByStore: {
           jumbo: jumbo?.geoCoordinates,
@@ -467,9 +574,7 @@ export function ComparatorPage() {
 
   useEffect(() => {
     const ac = new AbortController()
-    void loadSucursales(initialCp, ac.signal).then(() => {
-      if (initialQ.trim() && !ac.signal.aborted) void runSearch(initialQ, ac.signal)
-    })
+    void loadSucursales(initialCp, ac.signal)
     return () => ac.abort()
   }, [])
 
@@ -478,6 +583,15 @@ export function ComparatorPage() {
       setJumboStores([])
       setChangoStores([])
       setVeaStores([])
+      // Coto Mendoza está fijo; igual lo listamos sin CP
+      void listAllSucursales({ postalCode: '' }).then((r) => {
+        setCotoStores(r.coto)
+        cotoStoresRef.current = r.coto
+        if (!cotoSucursalIdRef.current && r.coto[0]) {
+          setCotoSucursalId(r.coto[0].id)
+          cotoSucursalIdRef.current = r.coto[0].id
+        }
+      })
       return
     }
     const ac = new AbortController()
@@ -497,12 +611,31 @@ export function ComparatorPage() {
     downloadCsv(`niva-comparador-${safe}-${stamp}.csv`, matchedRowsToCsv(visible))
   }
 
+  function toggleStore(id: StoreId) {
+    setEnabledStores((prev) => {
+      const on = prev.includes(id)
+      if (on && prev.length <= 1) return prev
+      const next = STORE_IDS.filter((s) => (s === id ? !on : prev.includes(s)))
+      persistEnabledStores(next)
+      enabledStoresRef.current = next
+
+      // Si activás una tienda que no está en los resultados actuales, reconsultar.
+      if (!on && lastQuery) {
+        const hasStore = items.some((p) => p.storeId === id)
+        if (!hasStore) {
+          queueMicrotask(() => void runSearch(lastQuery, undefined, true))
+        }
+      }
+      return next
+    })
+  }
+
   return (
     <div className="space-y-6">
       <div>
         <h1 className="font-display text-3xl font-bold tracking-tight sm:text-4xl">Comparar precios</h1>
         <p className="mt-2 max-w-2xl text-sm text-muted sm:text-base">
-          Jumbo, Chango Más y Vea por sucursal de retiro. Matching por EAN / nombre.
+          Jumbo, Chango Más, Vea y Coto por sucursal. Matching por EAN / nombre.
         </p>
       </div>
 
@@ -510,7 +643,9 @@ export function ComparatorPage() {
         className={panel('p-4 sm:p-5')}
         onSubmit={(e) => {
           e.preventDefault()
-          void runSearch(query)
+          const fd = new FormData(e.currentTarget)
+          const q = String(fd.get('product-q') || '')
+          void runSearch(q)
         }}
       >
         <div className="grid gap-4 sm:grid-cols-[1fr_8rem_7rem_auto] sm:items-end">
@@ -518,13 +653,9 @@ export function ComparatorPage() {
             <label htmlFor="q" className={fieldLabel()}>
               Producto o marca
             </label>
-            <input
-              id="q"
-              className={fieldInput()}
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="ej. aquarius pomelo"
-              autoComplete="off"
+            <ProductQueryInput
+              key={lastQuery || initialQ || 'q'}
+              defaultValue={lastQuery || initialQ}
             />
           </div>
           <div>
@@ -564,8 +695,34 @@ export function ComparatorPage() {
           </button>
         </div>
 
-        <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          <div>
+        <fieldset className="mt-4">
+          <legend className={fieldLabel()}>Supermercados en resultados</legend>
+          <div className="flex flex-wrap gap-x-4 gap-y-2">
+            {STORE_IDS.map((id) => {
+              const checked = enabledStores.includes(id)
+              return (
+                <label
+                  key={id}
+                  className="inline-flex cursor-pointer items-center gap-2 text-sm text-ink"
+                >
+                  <input
+                    type="checkbox"
+                    className="size-4 accent-brand"
+                    checked={checked}
+                    disabled={checked && enabledStores.length === 1}
+                    onChange={() => toggleStore(id)}
+                  />
+                  <span className={checked ? 'font-semibold' : 'text-muted'}>
+                    {STORES[id].nombre}
+                  </span>
+                </label>
+              )
+            })}
+          </div>
+        </fieldset>
+
+        <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <div className={!enabledStores.includes('jumbo') ? 'opacity-45' : undefined}>
             <label htmlFor="suc-jumbo" className={fieldLabel()}>
               Sucursal Jumbo
             </label>
@@ -574,7 +731,9 @@ export function ComparatorPage() {
               className={fieldInput()}
               value={jumboSucursalId}
               onChange={(e) => setJumboSucursalId(e.target.value)}
-              disabled={loadingStores || jumboStores.length === 0}
+              disabled={
+                !enabledStores.includes('jumbo') || loadingStores || jumboStores.length === 0
+              }
             >
               {jumboStores.length === 0 ? (
                 <option value="">Ingresá un CP para listar</option>
@@ -591,7 +750,7 @@ export function ComparatorPage() {
               <p className="mt-1 text-xs text-muted">{selectedJumbo.address}</p>
             ) : null}
           </div>
-          <div>
+          <div className={!enabledStores.includes('changomas') ? 'opacity-45' : undefined}>
             <label htmlFor="suc-chango" className={fieldLabel()}>
               Sucursal Chango Más
             </label>
@@ -600,7 +759,11 @@ export function ComparatorPage() {
               className={fieldInput()}
               value={changoSucursalId}
               onChange={(e) => setChangoSucursalId(e.target.value)}
-              disabled={loadingStores || changoStores.length === 0}
+              disabled={
+                !enabledStores.includes('changomas') ||
+                loadingStores ||
+                changoStores.length === 0
+              }
             >
               {changoStores.length === 0 ? (
                 <option value="">{loadingStores ? 'Cargando…' : 'Ingresá un CP para listar'}</option>
@@ -620,7 +783,7 @@ export function ComparatorPage() {
               </p>
             ) : null}
           </div>
-          <div>
+          <div className={!enabledStores.includes('vea') ? 'opacity-45' : undefined}>
             <label htmlFor="suc-vea" className={fieldLabel()}>
               Sucursal Vea
             </label>
@@ -629,7 +792,7 @@ export function ComparatorPage() {
               className={fieldInput()}
               value={veaSucursalId}
               onChange={(e) => setVeaSucursalId(e.target.value)}
-              disabled={loadingStores || veaStores.length === 0}
+              disabled={!enabledStores.includes('vea') || loadingStores || veaStores.length === 0}
             >
               {veaStores.length === 0 ? (
                 <option value="">{loadingStores ? 'Cargando…' : 'Ingresá un CP para listar'}</option>
@@ -649,11 +812,40 @@ export function ComparatorPage() {
               </p>
             ) : null}
           </div>
+          <div className={!enabledStores.includes('coto') ? 'opacity-45' : undefined}>
+            <label htmlFor="suc-coto" className={fieldLabel()}>
+              Sucursal Coto
+            </label>
+            <select
+              id="suc-coto"
+              className={fieldInput()}
+              value={cotoSucursalId}
+              onChange={(e) => setCotoSucursalId(e.target.value)}
+              disabled={!enabledStores.includes('coto') || cotoStores.length === 0}
+            >
+              {cotoStores.length === 0 ? (
+                <option value="">Sin sucursales Coto</option>
+              ) : (
+                cotoStores.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.nombre}
+                    {s.city ? ` · ${s.city}` : ''}
+                  </option>
+                ))
+              )}
+            </select>
+            {selectedCoto?.address ? (
+              <p className="mt-1 text-xs text-muted">
+                {selectedCoto.address}
+                {selectedCoto.city ? `, ${selectedCoto.city}` : ''}
+              </p>
+            ) : null}
+          </div>
         </div>
 
         <p className="mt-3 text-xs text-muted">
-          El CP solo lista sucursales cercanas. El precio sale del seller de la sucursal elegida.
-          “Ver” en Jumbo/Chango/Vea no lleva tu sucursal: elegila también en su web.
+          El CP lista sucursales cercanas (Jumbo/Chango/Vea). Coto Mendoza = suc. 209. El precio sale
+          de la sucursal elegida. “Ver” no lleva tu sucursal: elegila también en su web.
         </p>
 
         <div className="mt-4 flex flex-col gap-3 sm:flex-row sm:flex-wrap">
@@ -664,7 +856,9 @@ export function ComparatorPage() {
               checked={enrichPdp}
               onChange={(e) => setEnrichPdp(e.target.checked)}
             />
-            <span>Leer fichas para confirmar promo (no usamos clusters “surtido” a ciegas)</span>
+            <span>
+              Chango: leer fichas para confirmar promo. Jumbo/Vea ya usan promo oficial sin fichas.
+            </span>
           </label>
           <label className="flex items-start gap-2 text-sm text-muted">
             <input
@@ -678,6 +872,39 @@ export function ComparatorPage() {
         </div>
       </form>
 
+      {matched.length > 0 ? (
+        <div>
+          <p className={fieldLabel()}>Categoría Niva</p>
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              className={
+                categoryFilter === 'all'
+                  ? btnPrimary('h-8 px-2.5 text-xs')
+                  : btnGhost('h-8 px-2.5 text-xs')
+              }
+              onClick={() => setCategoryFilter('all')}
+            >
+              Todas
+            </button>
+            {categoriesInResults.map((c) => (
+              <button
+                key={c.id}
+                type="button"
+                className={
+                  categoryFilter === c.id
+                    ? btnPrimary('h-8 px-2.5 text-xs')
+                    : btnGhost('h-8 px-2.5 text-xs')
+                }
+                onClick={() => setCategoryFilter(c.id)}
+              >
+                {c.nombre}
+              </button>
+            ))}
+          </div>
+        </div>
+      ) : null}
+
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div className="min-w-0 space-y-1 text-sm text-muted">
           {items.length > 0 ? (
@@ -687,6 +914,7 @@ export function ComparatorPage() {
                 <span className="text-muted">
                   {' '}
                   ({stats.byEan} EAN · {stats.byNombre} nombre) · {stats.solo} solo 1 tienda
+                  {categoryFilter !== 'all' ? ` · filtro ${nivaCategoryName(categoryFilter)}` : ''}
                 </span>
               </p>
               {(lastQuery || lastCp) && (
@@ -712,7 +940,7 @@ export function ComparatorPage() {
             type="button"
             className={btnGhost('w-full sm:w-auto')}
             disabled={!lastQuery || loading}
-            onClick={() => void runSearch(lastQuery || query, undefined, true)}
+            onClick={() => void runSearch(lastQuery, undefined, true)}
             title="Vuelve a consultar las tiendas (ignora el cache)"
           >
             <RefreshCw className={`size-4 ${loading ? 'animate-spin' : ''}`} />
@@ -746,7 +974,7 @@ export function ComparatorPage() {
         <div className={panel('px-4 py-12 text-center text-muted')}>
           <span className="inline-flex items-center gap-2">
             <LoaderCircle className="size-4 animate-spin" />
-            Consultando Jumbo, Chango Más y Vea…
+            Consultando Jumbo, Chango Más, Vea y Coto…
           </span>
         </div>
       )}
@@ -762,7 +990,7 @@ export function ComparatorPage() {
       {visible.length > 0 && (
         <div className="flex flex-col gap-3 sm:gap-4">
           {visible.map((row) => (
-            <ComparisonCard key={row.id} row={row} />
+            <ComparisonCard key={row.id} row={row} enabledStores={enabledStores} />
           ))}
         </div>
       )}

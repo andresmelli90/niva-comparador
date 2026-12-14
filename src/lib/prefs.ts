@@ -1,0 +1,73 @@
+import { STORE_IDS, type StoreId } from './vtex'
+
+export const CP_STORAGE_KEY = 'niva-comparador-cp'
+export const SUCURSAL_STORAGE_KEY = 'niva-comparador-sucursales'
+export const STORES_ENABLED_KEY = 'niva-comparador-stores-enabled'
+
+export type StoredSucursalIds = {
+  jumbo: string
+  changomas: string
+  vea: string
+  coto: string
+}
+
+export function readStoredCp(): string {
+  try {
+    return localStorage.getItem(CP_STORAGE_KEY) || ''
+  } catch {
+    return ''
+  }
+}
+
+export function writeStoredCp(cp: string) {
+  try {
+    localStorage.setItem(CP_STORAGE_KEY, cp)
+  } catch {
+    /* ignore */
+  }
+}
+
+export function readStoredSucursalIds(): StoredSucursalIds {
+  try {
+    const raw = localStorage.getItem(SUCURSAL_STORAGE_KEY)
+    if (!raw) return { jumbo: '', changomas: '', vea: '', coto: '' }
+    const parsed = JSON.parse(raw) as Partial<StoredSucursalIds>
+    return {
+      jumbo: parsed.jumbo || '',
+      changomas: parsed.changomas || '',
+      vea: parsed.vea || '',
+      coto: parsed.coto || '',
+    }
+  } catch {
+    return { jumbo: '', changomas: '', vea: '', coto: '' }
+  }
+}
+
+export function writeStoredSucursalIds(ids: StoredSucursalIds) {
+  try {
+    localStorage.setItem(SUCURSAL_STORAGE_KEY, JSON.stringify(ids))
+  } catch {
+    /* ignore */
+  }
+}
+
+export function readEnabledStores(): StoreId[] {
+  try {
+    const raw = localStorage.getItem(STORES_ENABLED_KEY)
+    if (!raw) return [...STORE_IDS]
+    const parsed = JSON.parse(raw) as unknown
+    if (!Array.isArray(parsed)) return [...STORE_IDS]
+    const selected = STORE_IDS.filter((id) => parsed.includes(id))
+    return selected.length > 0 ? selected : [...STORE_IDS]
+  } catch {
+    return [...STORE_IDS]
+  }
+}
+
+export function persistEnabledStores(stores: StoreId[]) {
+  try {
+    localStorage.setItem(STORES_ENABLED_KEY, JSON.stringify(stores))
+  } catch {
+    /* ignore */
+  }
+}

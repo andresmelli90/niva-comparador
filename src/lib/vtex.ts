@@ -1,4 +1,11 @@
-export type StoreId = 'jumbo' | 'changomas' | 'vea'
+import { resolveNivaCategory, type NivaCategoryId } from './categories'
+
+export type { NivaCategoryId }
+
+export type StoreId = 'jumbo' | 'changomas' | 'vea' | 'coto'
+
+/** Orden fijo de tiendas en UI / matching / CSV. */
+export const STORE_IDS: StoreId[] = ['jumbo', 'changomas', 'vea', 'coto']
 
 export type StoreConfig = {
   id: StoreId
@@ -28,6 +35,13 @@ export const STORES: Record<StoreId, StoreConfig> = {
     publicBase: 'https://www.vea.com.ar',
     proxyBase: '/vtex/vea',
   },
+  coto: {
+    id: 'coto',
+    nombre: 'Coto',
+    publicBase: 'https://www.cotodigital.com.ar',
+    // Constructor.io vía /coto (no VTEX)
+    proxyBase: '/coto',
+  },
 }
 
 /** Jumbo/Vea: precio por seller de sucursal (sesión SW#) + promos Cencosud. */
@@ -50,6 +64,10 @@ export type StoreProduct = {
   sku: string | null
   ean: string | null
   link: string | null
+  /** URL de imagen de catálogo (puede ser null). */
+  imagen: string | null
+  /** Categoría unificada Niva (mapa manual). */
+  categoriaNiva: NivaCategoryId
   tienda: string
   storeId: StoreId
   precio_lista: number | null
@@ -66,10 +84,14 @@ type VtexSearchProduct = {
   brand: string
   productId: string
   linkText?: string
+  categoryId?: string
+  categories?: string[]
+  categoriesIds?: string[]
   productClusters?: Record<string, string>
   items?: Array<{
     itemId: string
     ean?: string
+    images?: Array<{ imageUrl?: string }>
     sellers?: Array<{
       sellerId: string
       commertialOffer?: {
@@ -79,6 +101,22 @@ type VtexSearchProduct = {
       }
     }>
   }>
+}
+
+/** Thumbnail VTEX (ids/NNN-w-h/) o URL original. */
+export function productThumbUrl(url: string | null | undefined, size = 96): string | null {
+  if (!url) return null
+  const trimmed = String(url).trim()
+  if (!trimmed) return null
+  const m = trimmed.match(/\/arquivos\/ids\/(\d+)(?:-\d+-\d+)?\//i)
+  if (m) {
+    const dim = Math.max(32, Math.min(Math.round(size), 200))
+    return trimmed.replace(
+      /\/arquivos\/ids\/\d+(?:-\d+-\d+)?\//i,
+      `/arquivos/ids/${m[1]}-${dim}-${dim}/`,
+    )
+  }
+  return trimmed
 }
 
 type ParsedPromo = {
@@ -529,12 +567,22 @@ function normalizeProduct(
 
   const precioUi = listaEfectiva
 
+  const imagen = item?.images?.[0]?.imageUrl?.trim() || null
+  const categoriaNiva = resolveNivaCategory({
+    storeId: store.id,
+    categoryId: p.categoryId,
+    categoriesIds: p.categoriesIds,
+    categories: p.categories,
+  })
+
   return {
     nombre: p.productName,
     marca: p.brand,
     sku: item?.itemId ?? null,
     ean: item?.ean ?? null,
     link: p.linkText ? `${store.publicBase}/${p.linkText}/p` : null,
+    imagen,
+    categoriaNiva,
     tienda: store.nombre,
     storeId: store.id,
     precio_lista: listaEfectiva,
@@ -808,6 +856,17 @@ export async function searchStoreProducts(opts: SearchStoreOptions): Promise<Sto
   const geoCoordinates = String(opts.geoCoordinates || '').trim() || null
   const shelfSeller = isCencosudShelfStore(store.id) ? sellerIds[0] || null : null
 
+  // Coto Digital: Constructor.io (no VTEX). sellerIds[0] = código de sucursal (ej. 209).
+  if (store.id === 'coto') {
+    const { searchCotoProducts } = await import('./coto')
+    return searchCotoProducts({
+      query,
+      storeCode: sellerIds[0] || null,
+      limit,
+      signal: opts.signal,
+    })
+  }
+
   // Jumbo/Vea: seller de sucursal (sesión SW#). Chango: CP → regions.
   const regionHeaders = storeFetchHeaders({
     postalCode: store.id === 'changomas' ? postalCode || null : null,
@@ -839,8 +898,14 @@ export async function searchStoreProducts(opts: SearchStoreOptions): Promise<Sto
     geoCoordinates: isCencosudShelfStore(store.id) ? geoCoordinates : null,
   }
 
+  /**
+   * PDP HTML: solo Chango (JSON-LD de promo).
+   * Jumbo/Vea: el listado usa precio de búsqueda + /_v/search-promotions (1 POST),
+   * sin scrapear cada ficha — mucho más rápido.
+   */
   let pdpByLink = new Map<string, PdpPrices | null>()
-  if (enrichPdp) {
+  const shouldFetchPdp = enrichPdp && !isCencosudShelfStore(store.id)
+  if (shouldFetchPdp) {
     const unique = [...new Set(products.map((p) => p.linkText).filter(Boolean))] as string[]
     const results = await mapPool(unique, concurrency, async (linkText) => {
       if (opts.signal?.aborted) throw new DOMException('Aborted', 'AbortError')
@@ -853,10 +918,9 @@ export async function searchStoreProducts(opts: SearchStoreOptions): Promise<Sto
     normalizeProduct(store, p, p.linkText ? pdpByLink.get(p.linkText) || null : null),
   )
 
-  // Jumbo/Vea: promo oficial (6x4 / 2do al 50%) — el ratio JSON-LD confunde 3x2 con 6x4.
-  if (isCencosudShelfStore(store.id) && enrichPdp) {
-    const pdpSeller = [...pdpByLink.values()].find((p) => p?.sellerId)?.sellerId
-    const sellerId = opts.promoSellerId || shelfSeller || pdpSeller
+  // Jumbo/Vea: promo oficial batch (6x4, 2do al 50%, precio fijo…).
+  if (isCencosudShelfStore(store.id)) {
+    const sellerId = opts.promoSellerId || shelfSeller
     const skus = normalized.map((p) => p.sku).filter((s): s is string => Boolean(s))
     if (sellerId && skus.length) {
       const official = await fetchCencosudPromotions(store, sellerId, skus, opts.signal)
@@ -967,6 +1031,48 @@ export function effectiveUnitPrice(p: StoreProduct | undefined | null): number |
   if (promo != null && !Number.isNaN(promo) && promo > 0) return promo
   const v = p.precio_ui ?? p.precio_lista
   return v != null && !Number.isNaN(v) && v > 0 ? v : null
+}
+
+function roundMoneyPublic(n: number): number {
+  return Math.round(n * 100) / 100
+}
+
+/**
+ * Total a pagar por `qty` unidades según el tipo de promo:
+ * - Oferta fija (minQty ≤ 1): siempre precio de oferta.
+ * - NxM / 2da al %: grupos completos a precio promo c/u; resto a góndola.
+ * - Sin promo: góndola × qty.
+ */
+export function lineTotalForProductQty(
+  p: StoreProduct | undefined | null,
+  qty: number,
+): number | null {
+  if (!p || !p.disponible) return null
+  const q = Math.max(0, Math.floor(qty))
+  if (q <= 0) return 0
+
+  const shelf = p.precio_ui
+  const promoUnit = p.precio_por_unidad_si_aplicas_promo
+  const minQty = p.promo?.minQty ?? null
+
+  // Oferta fija / sin umbral de cantidad
+  if (minQty == null || minQty <= 1) {
+    const unit = shelf ?? promoUnit ?? p.precio_lista
+    return unit != null && unit > 0 ? roundMoneyPublic(unit * q) : null
+  }
+
+  // Promo por cantidad (2da al %, 3x2, 6x4…)
+  if (shelf == null || shelf <= 0) {
+    const unit = promoUnit ?? p.precio_lista
+    return unit != null && unit > 0 ? roundMoneyPublic(unit * q) : null
+  }
+  if (promoUnit == null || promoUnit <= 0) {
+    return roundMoneyPublic(shelf * q)
+  }
+
+  const groups = Math.floor(q / minQty)
+  const rem = q % minQty
+  return roundMoneyPublic(groups * minQty * promoUnit + rem * shelf)
 }
 
 export function formatArs(value: number | null | undefined): string {

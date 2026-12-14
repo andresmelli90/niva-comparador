@@ -1,4 +1,5 @@
-import { effectiveUnitPrice, type StoreId, type StoreProduct } from './vtex'
+import type { NivaCategoryId } from './categories'
+import { effectiveUnitPrice, STORE_IDS, type StoreId, type StoreProduct } from './vtex'
 
 export type MatchKind = 'ean' | 'nombre' | 'solo'
 
@@ -8,6 +9,10 @@ export type MatchedRow = {
   ean: string | null
   nombre: string
   marca: string
+  /** Primera imagen disponible entre tiendas del match. */
+  imagen: string | null
+  /** Categoría Niva preferida del match (primera tienda con dato). */
+  categoriaNiva: NivaCategoryId
   byStore: Partial<Record<StoreId, StoreProduct>>
   /** Precio efectivo más bajo entre tiendas con dato */
   mejorPrecio: number | null
@@ -16,7 +21,24 @@ export type MatchedRow = {
   ahorro: number | null
 }
 
-const STORE_ORDER: StoreId[] = ['jumbo', 'changomas', 'vea']
+/** Fila mínima para agregar un solo producto al carrito (p. ej. desde Descuentos). */
+export function productToMatchedRow(p: StoreProduct): MatchedRow {
+  return {
+    id: `solo-${p.storeId}-${p.sku ?? p.ean ?? p.nombre}`,
+    kind: 'solo',
+    ean: normalizeEan(p.ean) ?? p.ean,
+    nombre: p.nombre,
+    marca: p.marca,
+    imagen: p.imagen,
+    categoriaNiva: p.categoriaNiva || 'otros',
+    byStore: { [p.storeId]: p },
+    mejorPrecio: effectiveUnitPrice(p),
+    mejorTienda: p.storeId,
+    ahorro: null,
+  }
+}
+
+const STORE_ORDER: StoreId[] = STORE_IDS
 
 /** Dígito verificador EAN-13 (GS1) a partir del cuerpo de 12 dígitos. */
 function ean13CheckDigit(body12: string): string {
@@ -95,7 +117,7 @@ function buildRow(
   }
 
   const preferred =
-    byStore.jumbo ?? byStore.changomas ?? byStore.vea ?? products[0]
+    byStore.jumbo ?? byStore.changomas ?? byStore.vea ?? byStore.coto ?? products[0]
 
   let mejorPrecio: number | null = null
   let mejorTienda: StoreId | null = null
@@ -114,12 +136,24 @@ function buildRow(
   const ahorro =
     prices.length >= 2 ? Math.round((Math.max(...prices) - Math.min(...prices)) * 100) / 100 : null
 
+  const imagen =
+    STORE_ORDER.map((s) => byStore[s]?.imagen).find((u) => Boolean(u)) ||
+    preferred?.imagen ||
+    null
+
+  const categoriaNiva =
+    STORE_ORDER.map((s) => byStore[s]?.categoriaNiva).find((c) => c && c !== 'otros') ||
+    preferred?.categoriaNiva ||
+    'otros'
+
   return {
     id,
     kind,
     ean: normalizeEan(preferred?.ean) ?? preferred?.ean ?? null,
     nombre: preferred?.nombre ?? 'Producto',
     marca: preferred?.marca ?? '',
+    imagen,
+    categoriaNiva,
     byStore,
     mejorPrecio,
     mejorTienda,

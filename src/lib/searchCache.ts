@@ -7,9 +7,12 @@ export type SearchCacheKeyInput = {
   query: string
   limit: number
   enrichPdp: boolean
+  /** Tiendas activas en la búsqueda (ordenadas). */
+  stores?: string[] | null
   jumboSeller?: string | null
   changoSellers?: string[] | null
   veaSeller?: string | null
+  cotoStore?: string | null
   jumboGeo?: string | null
   veaGeo?: string | null
 }
@@ -31,15 +34,18 @@ function norm(s: string | null | undefined): string {
 
 export function buildSearchCacheKey(input: SearchCacheKeyInput): string {
   const chango = [...(input.changoSellers || [])].map(norm).filter(Boolean).sort().join(',')
+  const stores = [...(input.stores || [])].map(norm).filter(Boolean).sort().join(',')
   return [
     norm(input.query),
     `l${input.limit}`,
     input.enrichPdp ? 'pdp1' : 'pdp0',
+    `s:${stores}`,
     `j:${norm(input.jumboSeller)}`,
     `jg:${norm(input.jumboGeo)}`,
     `c:${chango}`,
     `v:${norm(input.veaSeller)}`,
     `vg:${norm(input.veaGeo)}`,
+    `o:${norm(input.cotoStore)}`,
   ].join('|')
 }
 

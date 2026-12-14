@@ -5,6 +5,8 @@ import { defineConfig } from 'vite'
 // Proxy compartido en ESM plano (también lo usa api/vtex-proxy.js en Vercel)
 // @ts-expect-error sin tipos para .mjs
 import { forwardVtex, storeKeyFromProxyPrefix } from './server/vtexProxy.mjs'
+// @ts-expect-error sin tipos para .mjs
+import { forwardCoto } from './server/cotoProxy.mjs'
 
 const PREFIXES = ['/vtex/jumbo', '/vtex/changomas', '/vtex/vea']
 
@@ -15,6 +17,27 @@ function vtexDevProxy(): Plugin {
       const handler: Connect.NextHandleFunction = async (req, res, next) => {
         const raw = req.url || ''
         const pathOnly = raw.split('?')[0] || ''
+
+        if (pathOnly === '/coto' || pathOnly.startsWith('/coto/')) {
+          try {
+            const result = await forwardCoto({
+              pathWithQuery: raw.slice('/coto'.length) || '/',
+              method: req.method || 'GET',
+            })
+            res.statusCode = result.status
+            for (const [k, v] of Object.entries(result.headers)) {
+              if (typeof v === 'string') res.setHeader(k, v)
+            }
+            res.end(result.body)
+          } catch (err) {
+            console.error('[coto-dev-proxy]', err)
+            res.statusCode = 502
+            res.setHeader('Content-Type', 'application/json')
+            res.end(JSON.stringify({ error: 'proxy_failed' }))
+          }
+          return
+        }
+
         const prefix = PREFIXES.find((p) => pathOnly === p || pathOnly.startsWith(p + '/'))
         if (!prefix) {
           next()

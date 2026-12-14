@@ -93,6 +93,23 @@ const VEA_FALLBACK: Sucursal[] = [
   },
 ]
 
+/**
+ * Coto: sellerIds = código de sucursal del catálogo digital (Constructor).
+ * Mendoza tiene un solo hiper (209). Ampliar lista cuando haga falta.
+ */
+const COTO_STORES: Sucursal[] = [
+  {
+    id: 'coto-209-mendoza',
+    storeId: 'coto',
+    nombre: 'Coto Centro Comercial Mendoza',
+    sellerIds: ['209'],
+    postalCode: '5500',
+    city: 'Mendoza',
+    address: 'Av. Perú y Carlos Pellegrini',
+    geoCoordinates: '-32.9268,-68.8763',
+  },
+]
+
 function normalizeCp(cp?: string | null): string {
   return String(cp || '')
     .replace(/\D/g, '')
@@ -286,10 +303,17 @@ async function listChangoSucursales(
   return dedupeChangoPickups(data)
 }
 
+function listCotoSucursales(postalCode?: string | null): Sucursal[] {
+  return sortByProximity([...COTO_STORES], postalCode)
+}
+
 export async function listSucursales(
   storeId: StoreId,
   opts: { postalCode?: string | null; signal?: AbortSignal } = {},
 ): Promise<Sucursal[]> {
+  if (storeId === 'coto') {
+    return listCotoSucursales(opts.postalCode)
+  }
   if (storeId === 'changomas') {
     return listChangoSucursales(opts.postalCode || '', opts.signal)
   }
@@ -306,20 +330,23 @@ export async function listAllSucursales(opts: {
   jumbo: Sucursal[]
   changomas: Sucursal[]
   vea: Sucursal[]
+  coto: Sucursal[]
   error?: string
 }> {
   try {
-    const [jumbo, changomas, vea] = await Promise.all([
+    const [jumbo, changomas, vea, coto] = await Promise.all([
       listSucursales('jumbo', opts),
       listSucursales('changomas', opts).catch(() => [] as Sucursal[]),
       listSucursales('vea', opts).catch(() => [] as Sucursal[]),
+      listSucursales('coto', opts).catch(() => [] as Sucursal[]),
     ])
-    return { jumbo, changomas, vea }
+    return { jumbo, changomas, vea, coto }
   } catch (err) {
     return {
       jumbo: [...JUMBO_FALLBACK],
       changomas: [],
       vea: [...VEA_FALLBACK],
+      coto: [...COTO_STORES],
       error: err instanceof Error ? err.message : 'No se pudieron cargar sucursales',
     }
   }
