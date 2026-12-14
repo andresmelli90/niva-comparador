@@ -380,7 +380,6 @@ export function ComparatorPage() {
   const selectedChango = changoStores.find((s) => s.id === changoSucursalId)
   const selectedVea = veaStores.find((s) => s.id === veaSucursalId)
   const selectedCoto = cotoStores.find((s) => s.id === cotoSucursalId)
-  const selectedCarrefour = carrefourStores.find((s) => s.id === carrefourSucursalId)
 
   function applySucursalCp(s?: Sucursal) {
     const cp = (s?.postalCode || '').replace(/\D/g, '').slice(0, 8)
@@ -391,10 +390,7 @@ export function ComparatorPage() {
     }
   }
 
-  async function loadSucursales(
-    cp: string,
-    signal?: AbortSignal,
-  ): Promise<{
+  async function loadSucursales(signal?: AbortSignal): Promise<{
     jumbo?: Sucursal
     changomas?: Sucursal
     vea?: Sucursal
@@ -716,7 +712,7 @@ export function ComparatorPage() {
 
   useEffect(() => {
     const ac = new AbortController()
-    void loadSucursales('', ac.signal).then((picked) => {
+    void loadSucursales(ac.signal).then((picked) => {
       if (ac.signal.aborted) return
       // Si no había CP guardado, tomá el de alguna sucursal resuelta.
       const seed =
