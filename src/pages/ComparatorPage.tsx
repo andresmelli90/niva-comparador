@@ -282,6 +282,7 @@ export function ComparatorPage() {
   const storedSucursales = readStoredSucursalIds()
   const [postalCode, setPostalCode] = useState(initialCp)
   const [limit, setLimit] = useState(12)
+  /** On por defecto: Chango lee fichas para promos “llevando N” (más lento). */
   const [enrichPdp, setEnrichPdp] = useState(true)
   const [onlyPaired, setOnlyPaired] = useState(false)
   const [categoryFilter, setCategoryFilter] = useState<NivaCategoryId | 'all'>('all')
@@ -892,7 +893,7 @@ export function ComparatorPage() {
               onChange={(e) => setEnrichPdp(e.target.checked)}
             />
             <span>
-              Chango: leer fichas para confirmar promo. Jumbo/Vea ya usan promo oficial sin fichas.
+              Chango: leer fichas (más lento) para confirmar promos “llevando N”. Off = precio regional del listado.
             </span>
           </label>
           <label className="flex items-start gap-2 text-sm text-muted">

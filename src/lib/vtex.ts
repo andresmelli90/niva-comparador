@@ -736,70 +736,6 @@ async function fetchCencosudPromotions(
   return out
 }
 
-/**
- * Simula 1 unidad con sellers dados.
- * postalCode opcional (ayuda a la sesión); sellers son la verdad de sucursal.
- */
-async function simulateSellerPrice(
-  store: StoreConfig,
-  sku: string,
-  sellers: string[],
-  region: { postalCode?: string | null; geoCoordinates?: string | null },
-  signal?: AbortSignal,
-): Promise<{ price: number; seller: string } | null> {
-  if (!sku || sellers.length === 0) return null
-  const cp = normalizeCp(region.postalCode)
-  // Chango: simulación clásica por CP. Jumbo: la simulación pública suele fallar;
-  // el precio real viene de la sesión SW#seller en catálogo/PDP.
-
-  for (const seller of sellers.slice(0, 12)) {
-    if (signal?.aborted) throw new DOMException('Aborted', 'AbortError')
-    try {
-      const res = await fetch(`${store.proxyBase}/api/checkout/pub/orderForms/simulation`, {
-        method: 'POST',
-        headers: {
-          ...storeFetchHeaders({
-            postalCode: cp || null,
-            sellerId: isCencosudShelfStore(store.id) ? seller : null,
-            geoCoordinates: region.geoCoordinates,
-          }),
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          items: [{ id: String(sku), quantity: 1, seller }],
-          country: 'ARG',
-          ...(cp.length >= 4 ? { postalCode: cp } : {}),
-        }),
-        signal,
-      })
-      if (!res.ok) continue
-      const data = (await res.json()) as {
-        items?: Array<{
-          sellingPrice?: number | null
-          price?: number | null
-          availability?: string
-        }>
-        messages?: Array<{ text?: string; status?: string }>
-      }
-      const item = data.items?.[0]
-      if (!item) continue
-      if (item.availability && item.availability !== 'available') continue
-      const hasStockError = (data.messages || []).some((m) =>
-        /no tiene inventario|withoutStock|unavailable/i.test(m.text || ''),
-      )
-      if (hasStockError) continue
-
-      const cents = item.sellingPrice ?? item.price ?? 0
-      if (cents > 0) {
-        return { price: roundMoney(cents / 100), seller }
-      }
-    } catch {
-      // probar siguiente seller
-    }
-  }
-  return null
-}
-
 export type SearchStoreOptions = {
   store: StoreId | StoreConfig
   query: string
@@ -816,29 +752,6 @@ export type SearchStoreOptions = {
   promoSellerId?: string | null
   concurrency?: number
   signal?: AbortSignal
-}
-
-function applyRegionalUnitPrice(product: StoreProduct, unitPrice: number): StoreProduct {
-  const parsed = product.promo ? parseProductPromo(product.promo.tipo) : null
-  const factor = parsed?.factor ?? null
-  const precioPromo =
-    factor != null && factor > 0 && factor < 1 ? roundMoney(unitPrice * factor) : null
-
-  return {
-    ...product,
-    precio_lista: unitPrice,
-    precio_ui: unitPrice,
-    precio_por_unidad_si_aplicas_promo: precioPromo,
-    precio_por_unidad_si_llevas_2:
-      precioPromo != null &&
-      (parsed?.minQty === 2 ||
-        String(parsed?.tipo || '').startsWith('2da') ||
-        parsed?.tipo === '2x1')
-        ? precioPromo
-        : null,
-    precio_ui_fuente: precioPromo != null ? 'simulation-region+promo' : 'simulation-region',
-    disponible: true,
-  }
 }
 
 export async function searchStoreProducts(opts: SearchStoreOptions): Promise<StoreProduct[]> {
@@ -883,11 +796,6 @@ export async function searchStoreProducts(opts: SearchStoreOptions): Promise<Sto
     throw new Error(`${store.nombre} respondió ${res.status}`)
   }
 
-  const headerSellers = (res.headers.get('x-niva-sellers') || '')
-    .split(',')
-    .map((s) => s.trim())
-    .filter(Boolean)
-
   let products = (await res.json()) as VtexSearchProduct[]
   if (!Array.isArray(products) || products.length === 0) return []
   products = rankByQuerySize(products, query)
@@ -899,12 +807,13 @@ export async function searchStoreProducts(opts: SearchStoreOptions): Promise<Sto
   }
 
   /**
-   * PDP HTML: solo Chango (JSON-LD de promo).
-   * Jumbo/Vea: el listado usa precio de búsqueda + /_v/search-promotions (1 POST),
-   * sin scrapear cada ficha — mucho más rápido.
+   * PDP HTML: solo Chango y solo si enrichPdp (confirmar “Llevando N” en ficha).
+   * Por defecto se saltea: el listado + sesión por CP ya trae precio regional;
+   * scrapear ~1.5MB HTML por SKU era el cuello de botella.
+   * Jumbo/Vea: precio de búsqueda + /_v/search-promotions (1 POST).
    */
   let pdpByLink = new Map<string, PdpPrices | null>()
-  const shouldFetchPdp = enrichPdp && !isCencosudShelfStore(store.id)
+  const shouldFetchPdp = enrichPdp && store.id === 'changomas'
   if (shouldFetchPdp) {
     const unique = [...new Set(products.map((p) => p.linkText).filter(Boolean))] as string[]
     const results = await mapPool(unique, concurrency, async (linkText) => {
@@ -932,23 +841,6 @@ export async function searchStoreProducts(opts: SearchStoreOptions): Promise<Sto
         })
       }
     }
-  }
-
-  // Precio/stock por sellers (Chango simula; Jumbo/Vea ya traen precio de sesión SW#).
-  const simSellers = sellerIds.length > 0 ? sellerIds : store.id === 'changomas' ? headerSellers : []
-  if (store.id === 'changomas' && simSellers.length > 0) {
-    normalized = await mapPool(normalized, Math.min(concurrency, 3), async (product) => {
-      if (!product.sku) return product
-      const sim = await simulateSellerPrice(
-        store,
-        product.sku,
-        simSellers,
-        { postalCode: postalCode || null },
-        opts.signal,
-      )
-      if (!sim) return { ...product, disponible: false }
-      return applyRegionalUnitPrice(product, sim.price)
-    })
   }
 
   return normalized
