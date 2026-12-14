@@ -1,6 +1,18 @@
-import { Check, Download, ExternalLink, LoaderCircle, Plus, RefreshCw, Search, Share2 } from 'lucide-react'
+import {
+  Check,
+  Download,
+  ExternalLink,
+  Link2,
+  LoaderCircle,
+  Plus,
+  RefreshCw,
+  Search,
+  Share2,
+  Unlink,
+  X,
+} from 'lucide-react'
 import { memo, useEffect, useMemo, useRef, useState } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { ProductThumb } from '../components/ProductThumb'
 import { SucursalCombobox } from '../components/SucursalCombobox'
 import { addFromMatchedRow } from '../lib/cart'
@@ -10,6 +22,13 @@ import {
   type NivaCategoryId,
 } from '../lib/categories'
 import { downloadCsv, matchedRowsToCsv } from '../lib/csv'
+import {
+  canLinkRows,
+  linkMatchedRows,
+  readManualLinks,
+  unlinkMatchedRow,
+  type ManualLinkGroup,
+} from '../lib/manualLinks'
 import { matchProducts, matchStats, type MatchedRow } from '../lib/match'
 import {
   buildSearchCacheKey,
@@ -48,12 +67,14 @@ import { btnGhost, btnPrimary, fieldInput, fieldLabel, panel } from '../lib/ui'
 function kindLabel(kind: MatchedRow['kind']) {
   if (kind === 'ean') return 'EAN'
   if (kind === 'nombre') return 'Nombre'
+  if (kind === 'manual') return 'Manual'
   return 'Solo 1 tienda'
 }
 
 function kindBadgeClass(kind: MatchedRow['kind']) {
   if (kind === 'ean') return 'bg-ok-soft text-ok'
   if (kind === 'nombre') return 'bg-brand-soft text-brand-dark'
+  if (kind === 'manual') return 'bg-warn-soft text-warn'
   return 'bg-cream text-muted'
 }
 
@@ -180,10 +201,22 @@ const ComparisonCard = memo(function ComparisonCard({
   row,
   enabledStores,
   loadingStores,
+  linkingFromId,
+  linkTargetable,
+  onStartLink,
+  onCompleteLink,
+  onCancelLink,
+  onUnlink,
 }: {
   row: MatchedRow
   enabledStores: StoreId[]
   loadingStores: Partial<Record<StoreId, boolean>>
+  linkingFromId: string | null
+  linkTargetable: boolean
+  onStartLink: (row: MatchedRow) => void
+  onCompleteLink: (row: MatchedRow) => void
+  onCancelLink: () => void
+  onUnlink: (row: MatchedRow) => void
 }) {
   const [added, setAdded] = useState(false)
   const best = row.mejorTienda
@@ -197,6 +230,8 @@ const ComparisonCard = memo(function ComparisonCard({
     const p = row.byStore[id]
     return p != null && p.disponible && effectiveUnitPrice(p) != null
   })
+  const isLinkSource = linkingFromId === row.id
+  const linking = Boolean(linkingFromId)
 
   function handleAdd() {
     if (!canAdd) return
@@ -206,7 +241,19 @@ const ComparisonCard = memo(function ComparisonCard({
   }
 
   return (
-    <article className={panel('overflow-hidden')}>
+    <article
+      className={panel(
+        `overflow-hidden transition ${
+          isLinkSource
+            ? 'ring-2 ring-brand'
+            : linkTargetable
+              ? 'ring-2 ring-ok/50'
+              : linking && !isLinkSource
+                ? 'opacity-45'
+                : ''
+        }`,
+      )}
+    >
       <header className="border-b border-line px-4 py-3 sm:px-5">
         <div className="flex items-start justify-between gap-3">
           <div className="flex min-w-0 items-start gap-3">
@@ -228,18 +275,65 @@ const ComparisonCard = memo(function ComparisonCard({
             >
               {kindLabel(row.kind)}
             </span>
-            {canAdd ? (
-              <button
-                type="button"
-                className={btnGhost('h-8 px-2.5 text-xs')}
-                onClick={handleAdd}
-              >
-                <Plus className="size-3.5" />
-                {added ? 'Agregado' : 'Agregar'}
-              </button>
-            ) : null}
+            <div className="flex flex-wrap justify-end gap-1.5">
+              {canAdd ? (
+                <button
+                  type="button"
+                  className={btnGhost('h-8 px-2.5 text-xs')}
+                  onClick={handleAdd}
+                >
+                  <Plus className="size-3.5" />
+                  {added ? 'Agregado' : 'Agregar'}
+                </button>
+              ) : null}
+              {row.kind === 'manual' ? (
+                <button
+                  type="button"
+                  className={btnGhost('h-8 px-2.5 text-xs')}
+                  onClick={() => onUnlink(row)}
+                  title="Quitar unión manual"
+                >
+                  <Unlink className="size-3.5" />
+                  Separar
+                </button>
+              ) : null}
+              {isLinkSource ? (
+                <button
+                  type="button"
+                  className={btnGhost('h-8 px-2.5 text-xs')}
+                  onClick={onCancelLink}
+                >
+                  <X className="size-3.5" />
+                  Cancelar
+                </button>
+              ) : linkTargetable ? (
+                <button
+                  type="button"
+                  className={btnPrimary('h-8 px-2.5 text-xs')}
+                  onClick={() => onCompleteLink(row)}
+                >
+                  <Link2 className="size-3.5" />
+                  Unir acá
+                </button>
+              ) : !linking ? (
+                <button
+                  type="button"
+                  className={btnGhost('h-8 px-2.5 text-xs')}
+                  onClick={() => onStartLink(row)}
+                  title="Unir con otro producto de otra tienda"
+                >
+                  <Link2 className="size-3.5" />
+                  Unir
+                </button>
+              ) : null}
+            </div>
           </div>
         </div>
+        {isLinkSource ? (
+          <p className="mt-2 text-sm font-medium text-brand-dark">
+            Elegí otra fila (otra tienda) para unir este producto.
+          </p>
+        ) : null}
         {row.ahorro != null && row.ahorro > 0 && showBest ? (
           <p className="mt-2 text-sm font-semibold text-ok">
             Ahorrás {formatArs(row.ahorro)} eligiendo {STORES[best as StoreId].nombre}
@@ -317,6 +411,8 @@ export function ComparatorPage() {
   /** Si hay resultados en cache: timestamp de cuando se guardaron. */
   const [cacheSavedAt, setCacheSavedAt] = useState<number | null>(null)
   const [shareFeedback, setShareFeedback] = useState<'shared' | 'copied' | null>(null)
+  const [manualLinks, setManualLinks] = useState<ManualLinkGroup[]>(() => readManualLinks())
+  const [linkingFromId, setLinkingFromId] = useState<string | null>(null)
   const [jumboStores, setJumboStores] = useState<Sucursal[]>([])
   const [changoStores, setChangoStores] = useState<Sucursal[]>([])
   const [veaStores, setVeaStores] = useState<Sucursal[]>([])
@@ -361,8 +457,15 @@ export function ComparatorPage() {
 
   const matched = useMemo(() => {
     const enabled = new Set(enabledStores)
-    return matchProducts(items.filter((p) => enabled.has(p.storeId)))
-  }, [items, enabledStores])
+    return matchProducts(
+      items.filter((p) => enabled.has(p.storeId)),
+      manualLinks,
+    )
+  }, [items, enabledStores, manualLinks])
+  const linkingFrom = useMemo(
+    () => (linkingFromId ? matched.find((r) => r.id === linkingFromId) || null : null),
+    [linkingFromId, matched],
+  )
   const categoriesInResults = useMemo(() => {
     const present = new Set(matched.map((r) => r.categoriaNiva))
     return NIVA_CATEGORIES.filter((c) => present.has(c.id))
@@ -762,15 +865,49 @@ export function ComparatorPage() {
 
   const showMobileShareBar = Boolean(lastQuery || items.length > 0)
 
+  function handleStartLink(row: MatchedRow) {
+    setLinkingFromId(row.id)
+  }
+
+  function handleCancelLink() {
+    setLinkingFromId(null)
+  }
+
+  function handleCompleteLink(row: MatchedRow) {
+    if (!linkingFrom || !canLinkRows(linkingFrom, row)) return
+    setManualLinks(linkMatchedRows(linkingFrom, row))
+    setLinkingFromId(null)
+  }
+
+  function handleUnlink(row: MatchedRow) {
+    setManualLinks(unlinkMatchedRow(row))
+    setLinkingFromId(null)
+  }
+
   return (
     <div className={`space-y-6 ${showMobileShareBar ? 'pb-24 sm:pb-0' : ''}`}>
       <div>
         <h1 className="font-display text-3xl font-bold tracking-tight sm:text-4xl">Comparar precios</h1>
         <p className="mt-2 max-w-2xl text-sm text-muted sm:text-base">
-          Jumbo, Chango Más, Vea, Coto y Carrefour por sucursal. Filtrá el local en cada combo. Usá
-          Compartir para mandar la misma búsqueda.
+          Jumbo, Chango Más, Vea, Coto y Carrefour por sucursal. Filtrá el local en cada combo. Si un
+          producto quedó separado, usá <span className="font-semibold text-ink">Unir</span> o gestioná
+          todo en{' '}
+          <Link
+            to="/app/uniones"
+            className="font-semibold text-brand-dark underline-offset-2 hover:underline"
+          >
+            Uniones
+          </Link>
+          .
         </p>
       </div>
+
+      {linkingFrom ? (
+        <div className="rounded-xl border border-brand/25 bg-brand-soft px-4 py-3 text-sm text-brand-dark">
+          Uniendo “{linkingFrom.nombre}”. Tocá <strong>Unir acá</strong> en otra fila de otra tienda,
+          o cancelá.
+        </div>
+      ) : null}
 
       <form
         className={panel('p-4 sm:p-5')}
@@ -1119,6 +1256,12 @@ export function ComparatorPage() {
               row={row}
               enabledStores={enabledStores}
               loadingStores={storeLoading}
+              linkingFromId={linkingFromId}
+              linkTargetable={Boolean(linkingFrom && canLinkRows(linkingFrom, row))}
+              onStartLink={handleStartLink}
+              onCompleteLink={handleCompleteLink}
+              onCancelLink={handleCancelLink}
+              onUnlink={handleUnlink}
             />
           ))}
         </div>

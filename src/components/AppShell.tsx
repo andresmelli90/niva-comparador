@@ -27,6 +27,9 @@ export function AppShell() {
             <NavLink to="/app" end className={navClass}>
               Comparar
             </NavLink>
+            <NavLink to="/app/uniones" className={navClass}>
+              Uniones
+            </NavLink>
             <NavLink to="/app/descuentos" className={navClass}>
               Descuentos
             </NavLink>

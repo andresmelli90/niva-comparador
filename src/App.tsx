@@ -1,4 +1,5 @@
 import { Navigate, Route, Routes } from 'react-router-dom'
+import { ManualLinksPage } from './pages/ManualLinksPage'
 import { AppShell } from './components/AppShell'
 import { ComparatorPage } from './pages/ComparatorPage'
 import { LandingPage } from './pages/LandingPage'
@@ -11,6 +12,7 @@ export default function App() {
       <Route path="/" element={<LandingPage />} />
       <Route path="/app" element={<AppShell />}>
         <Route index element={<ComparatorPage />} />
+        <Route path="uniones" element={<ManualLinksPage />} />
         <Route path="simular" element={<SimulatePage />} />
         <Route path="descuentos" element={<OffersPage />} />
       </Route>

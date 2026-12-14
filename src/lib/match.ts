@@ -1,7 +1,24 @@
 import type { NivaCategoryId } from './categories'
 import { effectiveUnitPrice, STORE_IDS, type StoreId, type StoreProduct } from './vtex'
 
-export type MatchKind = 'ean' | 'nombre' | 'solo'
+export type MatchKind = 'ean' | 'nombre' | 'manual' | 'solo'
+
+/** Miembro de una unión manual (mismo shape que ProductRef en manualLinks). */
+export type ManualLinkMember = {
+  storeId: StoreId
+  ean: string | null
+  sku: string | null
+  nameKey: string
+  /** Etiquetas opcionales para UI (links viejos pueden no tenerlas). */
+  nombre?: string | null
+  marca?: string | null
+  imagen?: string | null
+}
+
+export type ManualLinkInput = {
+  id: string
+  members: ManualLinkMember[]
+}
 
 export type MatchedRow = {
   id: string
@@ -168,28 +185,65 @@ function buildRow(
 
 /**
  * Empareja productos entre tiendas:
+ * 0) uniones manuales del usuario
  * 1) EAN exacto
  * 2) nombre+marca normalizados
  * 3) resto como filas "solo"
  */
-export function matchProducts(items: StoreProduct[]): MatchedRow[] {
+function productMatchesManualMember(p: StoreProduct, ref: ManualLinkMember): boolean {
+  if (p.storeId !== ref.storeId) return false
+  const ean = normalizeEan(p.ean)
+  if (ref.ean && ean && ref.ean === ean) return true
+  if (ref.sku && p.sku && String(p.sku).trim() === ref.sku) return true
+  const nameKey = normalizeNameKey(p.nombre, p.marca)
+  if (ref.nameKey && nameKey && ref.nameKey === nameKey && ref.nameKey.length >= 4) return true
+  return false
+}
+
+export function matchProducts(
+  items: StoreProduct[],
+  manualLinks: ManualLinkInput[] = [],
+): MatchedRow[] {
   const unused = new Set(items.map((_, i) => i))
   const rows: MatchedRow[] = []
   let seq = 0
 
+  // --- 0) Uniones manuales ---
+  for (const link of manualLinks) {
+    const picked: number[] = []
+    const usedStore = new Set<StoreId>()
+    for (const i of unused) {
+      const p = items[i]
+      if (usedStore.has(p.storeId)) continue
+      if (!link.members.some((m) => productMatchesManualMember(p, m))) continue
+      picked.push(i)
+      usedStore.add(p.storeId)
+    }
+    if (picked.length < 2) continue
+    for (const i of picked) unused.delete(i)
+    rows.push(
+      buildRow(
+        'manual',
+        picked.map((i) => items[i]),
+        `manual-${link.id}-${seq++}`,
+      ),
+    )
+  }
+
   // --- 1) Por EAN ---
   const byEan = new Map<string, number[]>()
-  items.forEach((p, i) => {
-    const ean = normalizeEan(p.ean)
-    if (!ean) return
+  for (const i of unused) {
+    const ean = normalizeEan(items[i].ean)
+    if (!ean) continue
     const list = byEan.get(ean) ?? []
     list.push(i)
     byEan.set(ean, list)
-  })
+  }
 
   for (const [ean, idxs] of byEan) {
     const byStoreIdx = new Map<StoreId, number[]>()
     for (const i of idxs) {
+      if (!unused.has(i)) continue
       const sid = items[i].storeId
       const list = byStoreIdx.get(sid) ?? []
       list.push(i)
@@ -203,7 +257,7 @@ export function matchProducts(items: StoreProduct[]): MatchedRow[] {
     if (!seedStore) continue
 
     for (const seedIdx of byStoreIdx.get(seedStore) || []) {
-      if (usedLocal.has(seedIdx)) continue
+      if (usedLocal.has(seedIdx) || !unused.has(seedIdx)) continue
       const picked: number[] = [seedIdx]
       const seed = items[seedIdx]
 
@@ -211,7 +265,7 @@ export function matchProducts(items: StoreProduct[]): MatchedRow[] {
         if (sid === seedStore) continue
         const candidates = byStoreIdx.get(sid) || []
         const matchIdx = candidates.find(
-          (i) => !usedLocal.has(i) && eanPairLooksCompatible(seed, items[i]),
+          (i) => unused.has(i) && !usedLocal.has(i) && eanPairLooksCompatible(seed, items[i]),
         )
         if (matchIdx != null) picked.push(matchIdx)
       }
