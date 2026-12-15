@@ -750,38 +750,8 @@ export function CustomCategoriesPage() {
           {screen.kind === 'add' ? (
             <>
               <p className="text-sm text-muted">
-                Buscá y seleccioná uno o más productos (de cualquier súper) para sumar a “
-                {activeCat.name}”.
+                Buscá y tocá productos para marcarlos. La selección queda abajo y no mueve la lista.
               </p>
-
-              {pickedList.length > 0 ? (
-                <section className="space-y-2">
-                  <p className={fieldLabel()}>Seleccionados ({pickedList.length})</p>
-                  <div className="grid gap-2 sm:grid-cols-2">
-                    {pickedList.map((p) => (
-                      <MemberRow
-                        key={pickKey(p)}
-                        member={{
-                          storeId: p.storeId,
-                          ean: p.ean,
-                          sku: p.sku,
-                          nameKey: p.nombre,
-                          nombre: p.nombre,
-                          marca: p.marca,
-                          imagen: p.imagen,
-                        }}
-                        onRemove={() =>
-                          setPicked((prev) => {
-                            const next = { ...prev }
-                            delete next[pickKey(p)]
-                            return next
-                          })
-                        }
-                      />
-                    ))}
-                  </div>
-                </section>
-              ) : null}
 
               <section className={panel('space-y-4 p-4 sm:p-5')}>
                 <form onSubmit={runSearch} className="flex flex-col gap-2 sm:flex-row sm:items-end">
@@ -815,7 +785,7 @@ export function CustomCategoriesPage() {
                 {searchError ? <p className="text-sm text-warn">{searchError}</p> : null}
 
                 {resultsByStore.length > 0 ? (
-                  <div className="max-h-96 space-y-4 overflow-y-auto">
+                  <div className="max-h-[min(28rem,55dvh)] space-y-4 overflow-y-auto">
                     {resultsByStore.map(({ storeId, items }) => (
                       <section key={storeId}>
                         <div className="sticky top-0 z-10 mb-2 border-b border-line bg-card pb-1.5">
@@ -858,24 +828,71 @@ export function CustomCategoriesPage() {
                 ) : null}
               </section>
 
-              <div className="flex flex-wrap justify-end gap-2">
-                <button
-                  type="button"
-                  className={btnGhost()}
-                  onClick={() => setScreen({ kind: 'detail', id: activeCat.id })}
-                >
-                  Cancelar
-                </button>
-                <button
-                  type="button"
-                  className={btnPrimary()}
-                  disabled={pickedList.length === 0}
-                  onClick={savePicked}
-                >
-                  <Plus className="size-4" />
-                  Agregar {pickedList.length || ''} a la categoría
-                </button>
+              {/* Barra fija: seleccionados + acciones (no empuja la grilla) */}
+              <div
+                className={`sticky z-30 -mx-3 border-t border-line bg-card/95 px-3 py-3 shadow-[0_-8px_24px_rgb(12_26_31/0.08)] backdrop-blur sm:mx-0 sm:rounded-2xl sm:border sm:shadow-panel ${
+                  pickedList.length > 0
+                    ? 'bottom-[calc(3.75rem+env(safe-area-inset-bottom))] md:bottom-3'
+                    : 'bottom-[calc(3.75rem+env(safe-area-inset-bottom))] md:static md:border-0 md:bg-transparent md:p-0 md:shadow-none md:backdrop-blur-none'
+                }`}
+              >
+                {pickedList.length > 0 ? (
+                  <div className="mb-3 flex gap-2 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+                    {pickedList.map((p) => (
+                      <div
+                        key={pickKey(p)}
+                        className="inline-flex max-w-[14rem] shrink-0 items-center gap-2 rounded-xl border border-brand/30 bg-brand-soft/70 py-1.5 pl-1.5 pr-1"
+                      >
+                        <ProductThumb src={p.imagen} alt={p.nombre} size="sm" />
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate text-[11px] font-bold uppercase tracking-wide text-muted">
+                            {STORES[p.storeId].nombre}
+                          </p>
+                          <p className="truncate text-xs font-semibold text-ink">{p.nombre}</p>
+                        </div>
+                        <button
+                          type="button"
+                          className="inline-flex size-7 shrink-0 items-center justify-center rounded-lg text-muted hover:bg-white hover:text-ink"
+                          aria-label={`Quitar ${p.nombre}`}
+                          onClick={() =>
+                            setPicked((prev) => {
+                              const next = { ...prev }
+                              delete next[pickKey(p)]
+                              return next
+                            })
+                          }
+                        >
+                          <X className="size-3.5" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="mb-3 text-xs text-muted sm:hidden">Ningún producto marcado todavía.</p>
+                )}
+                <div className="flex flex-col gap-2 sm:flex-row sm:justify-end">
+                  <button
+                    type="button"
+                    className={btnGhost('w-full sm:w-auto')}
+                    onClick={() => setScreen({ kind: 'detail', id: activeCat.id })}
+                  >
+                    Cancelar
+                  </button>
+                  <button
+                    type="button"
+                    className={btnPrimary('w-full sm:w-auto')}
+                    disabled={pickedList.length === 0}
+                    onClick={savePicked}
+                  >
+                    <Plus className="size-4" />
+                    {pickedList.length > 0
+                      ? `Agregar ${pickedList.length} a la categoría`
+                      : 'Agregar a la categoría'}
+                  </button>
+                </div>
               </div>
+              {/* Espacio para que el último resultado no quede bajo la barra */}
+              {pickedList.length > 0 ? <div className="h-2" aria-hidden /> : null}
             </>
           ) : null}
         </>
