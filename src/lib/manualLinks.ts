@@ -32,6 +32,21 @@ export function memberLabel(m: ProductRef): string {
   return 'Producto'
 }
 
+/** Query de búsqueda para re-resolver precios de un miembro guardado. */
+export function memberSearchQuery(m: ProductRef): string {
+  if (m.ean?.trim()) return m.ean.trim()
+  if (m.nombre?.trim()) return m.nombre.trim()
+  if (m.sku?.trim()) return m.sku.trim()
+  if (m.nameKey?.trim()) return m.nameKey.trim()
+  return ''
+}
+
+export function groupTitle(group: ManualLinkGroup): string {
+  const named = group.members.find((m) => m.nombre?.trim())
+  if (named?.nombre) return named.nombre.trim()
+  return memberLabel(group.members[0])
+}
+
 export function refsFromRow(row: MatchedRow): ProductRef[] {
   return Object.values(row.byStore)
     .filter((p): p is StoreProduct => Boolean(p))

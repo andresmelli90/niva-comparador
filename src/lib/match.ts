@@ -190,7 +190,7 @@ function buildRow(
  * 2) nombre+marca normalizados
  * 3) resto como filas "solo"
  */
-function productMatchesManualMember(p: StoreProduct, ref: ManualLinkMember): boolean {
+export function productMatchesManualMember(p: StoreProduct, ref: ManualLinkMember): boolean {
   if (p.storeId !== ref.storeId) return false
   const ean = normalizeEan(p.ean)
   if (ref.ean && ean && ref.ean === ean) return true
