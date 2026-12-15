@@ -15,7 +15,11 @@
       "destination": "/api/atomo-proxy?path=:path*"
     },
     {
-      "source": "/((?!assets/|favicon.svg|icons.svg|vtex/|coto/|atomo/|api/).*)",
+      "source": "/blowmax/:path*",
+      "destination": "/api/blowmax-proxy?path=:path*"
+    },
+    {
+      "source": "/((?!assets/|favicon.svg|icons.svg|vtex/|coto/|atomo/|blowmax/|api/).*)",
       "destination": "/index.html"
     }
   ],
@@ -34,6 +38,10 @@
     },
     {
       "source": "/atomo/(.*)",
+      "headers": [{ "key": "Cache-Control", "value": "no-store" }]
+    },
+    {
+      "source": "/blowmax/(.*)",
       "headers": [{ "key": "Cache-Control", "value": "no-store" }]
     },
     {

@@ -122,6 +122,14 @@ export async function fetchStoreOffers(opts: FetchOffersOptions): Promise<{
     }
   }
 
+  if (opts.storeId === 'blowmax') {
+    return {
+      items: [],
+      totalHint: 0,
+      note: 'BlowMax aún no tiene listado de ofertas en Niva (solo comparación por búsqueda).',
+    }
+  }
+
   const items = await fetchVtexOffers(opts)
   return {
     items,

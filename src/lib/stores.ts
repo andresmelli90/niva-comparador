@@ -124,6 +124,20 @@ const ATOMO_STORES: Sucursal[] = [
   },
 ]
 
+/** BlowMax: mayorista online (catálogo único, sin precio por sucursal). */
+const BLOWMAX_STORES: Sucursal[] = [
+  {
+    id: 'blowmax-online',
+    storeId: 'blowmax',
+    nombre: 'BlowMax Online',
+    sellerIds: ['online'],
+    postalCode: '5500',
+    city: 'Mendoza',
+    address: 'Mayorista online (compra mínima según web)',
+    geoCoordinates: '-32.8895,-68.8458',
+  },
+]
+
 function normalizeCp(cp?: string | null): string {
   return String(cp || '')
     .replace(/\D/g, '')
@@ -527,6 +541,7 @@ export async function listSucursales(
   // postalCode opcional: solo ordena Jumbo/Vea por cercanía si viene.
   if (storeId === 'coto') return listCotoSucursales()
   if (storeId === 'atomo') return [...ATOMO_STORES]
+  if (storeId === 'blowmax') return [...BLOWMAX_STORES]
   if (storeId === 'changomas') return listChangoSucursales(opts.signal)
   if (storeId === 'carrefour') return listCarrefourSucursales(opts.signal)
   if (storeId === 'vea') return listCencosudSucursales('vea', opts.postalCode, opts.signal)
@@ -543,18 +558,20 @@ export async function listAllSucursales(opts: {
   coto: Sucursal[]
   carrefour: Sucursal[]
   atomo: Sucursal[]
+  blowmax: Sucursal[]
   error?: string
 }> {
   try {
-    const [jumbo, changomas, vea, coto, carrefour, atomo] = await Promise.all([
+    const [jumbo, changomas, vea, coto, carrefour, atomo, blowmax] = await Promise.all([
       listSucursales('jumbo', opts),
       listSucursales('changomas', opts).catch(() => [] as Sucursal[]),
       listSucursales('vea', opts).catch(() => [] as Sucursal[]),
       listSucursales('coto', opts).catch(() => [] as Sucursal[]),
       listSucursales('carrefour', opts).catch(() => [] as Sucursal[]),
       listSucursales('atomo', opts).catch(() => [] as Sucursal[]),
+      listSucursales('blowmax', opts).catch(() => [] as Sucursal[]),
     ])
-    return { jumbo, changomas, vea, coto, carrefour, atomo }
+    return { jumbo, changomas, vea, coto, carrefour, atomo, blowmax }
   } catch (err) {
     return {
       jumbo: [...JUMBO_FALLBACK],
@@ -563,6 +580,7 @@ export async function listAllSucursales(opts: {
       coto: [...COTO_STORES],
       carrefour: [],
       atomo: [...ATOMO_STORES],
+      blowmax: [...BLOWMAX_STORES],
       error: err instanceof Error ? err.message : 'No se pudieron cargar sucursales',
     }
   }

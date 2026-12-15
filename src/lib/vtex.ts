@@ -2,10 +2,20 @@ import { resolveNivaCategory, type NivaCategoryId } from './categories'
 
 export type { NivaCategoryId }
 
-export type StoreId = 'jumbo' | 'changomas' | 'vea' | 'coto' | 'carrefour' | 'atomo'
+export type StoreId = 'jumbo' | 'changomas' | 'vea' | 'coto' | 'carrefour' | 'atomo' | 'blowmax'
 
-/** Orden fijo de tiendas en UI / matching / CSV. */
+/**
+ * Tiendas con adaptador listo pero ocultas (sin toggle, sin búsqueda, sin resultados).
+ * Para reactivar: sacarla de acá y volver a agregarla a STORE_IDS.
+ */
+export const HIDDEN_STORE_IDS: readonly StoreId[] = ['blowmax']
+
+/** Orden fijo de tiendas en UI / matching / CSV (solo visibles). */
 export const STORE_IDS: StoreId[] = ['jumbo', 'changomas', 'vea', 'coto', 'carrefour', 'atomo']
+
+export function isStoreVisible(id: StoreId): boolean {
+  return !(HIDDEN_STORE_IDS as readonly string[]).includes(id)
+}
 
 export type StoreConfig = {
   id: StoreId
@@ -54,6 +64,13 @@ export const STORES: Record<StoreId, StoreConfig> = {
     publicBase: 'https://atomoconviene.com/atomo-ecommerce',
     // PrestaShop / AmbJoliSearch vía /atomo (no VTEX)
     proxyBase: '/atomo',
+  },
+  blowmax: {
+    id: 'blowmax',
+    nombre: 'BlowMax',
+    publicBase: 'https://blowmax.com.ar',
+    // Kodea eCommerce vía /blowmax (no VTEX)
+    proxyBase: '/blowmax',
   },
 }
 
@@ -803,6 +820,17 @@ export async function searchStoreProducts(opts: SearchStoreOptions): Promise<Sto
     })
   }
 
+  // BlowMax: Kodea eCommerce (HTML SSR → window.data.products).
+  if (store.id === 'blowmax') {
+    if (!isStoreVisible('blowmax')) return []
+    const { searchBlowmaxProducts } = await import('./blowmax')
+    return searchBlowmaxProducts({
+      query,
+      limit,
+      signal: opts.signal,
+    })
+  }
+
   // Jumbo/Vea: seller de sucursal (sesión SW#). Chango: CP → regions.
   const regionHeaders = storeFetchHeaders({
     postalCode: store.id === 'changomas' ? postalCode || null : null,
@@ -810,7 +838,11 @@ export async function searchStoreProducts(opts: SearchStoreOptions): Promise<Sto
     geoCoordinates: isCencosudShelfStore(store.id) ? geoCoordinates : null,
   })
 
-  const url = `${store.proxyBase}/api/catalog_system/pub/products/search/${encodeURIComponent(query)}?_from=${from}&_to=${to}`
+  // EAN puro: el search por path suele devolver []. Usar fq=alternateIds_Ean.
+  const eanOnly = /^\d{8,14}$/.test(query)
+  const url = eanOnly
+    ? `${store.proxyBase}/api/catalog_system/pub/products/search?fq=alternateIds_Ean:${encodeURIComponent(query)}&_from=${from}&_to=${to}`
+    : `${store.proxyBase}/api/catalog_system/pub/products/search/${encodeURIComponent(query)}?_from=${from}&_to=${to}`
   const res = await fetch(url, {
     headers: regionHeaders,
     signal: opts.signal,
@@ -1010,7 +1042,7 @@ export async function searchAllStores(opts: SearchAllOptions): Promise<{
   items: StoreProduct[]
   errors: Array<{ store: StoreId; message: string }>
 }> {
-  const stores = opts.stores ?? (Object.keys(STORES) as StoreId[])
+  const stores = (opts.stores ?? [...STORE_IDS]).filter(isStoreVisible)
   const results = await Promise.all(
     stores.map(async (id) => {
       let result: StoreSearchResult

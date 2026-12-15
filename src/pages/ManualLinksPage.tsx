@@ -262,6 +262,7 @@ export function ManualLinksPage() {
         coto: r.coto.find((s) => s.id === stored.coto) || r.coto[0],
         carrefour: r.carrefour.find((s) => s.id === stored.carrefour) || r.carrefour[0],
         atomo: r.atomo.find((s) => s.id === stored.atomo) || r.atomo[0],
+        blowmax: r.blowmax.find((s) => s.id === stored.blowmax) || r.blowmax[0],
       })
     })
     return () => ac.abort()
@@ -467,6 +468,7 @@ export function ManualLinksPage() {
     const coto = sucursales.coto
     const carrefour = sucursales.carrefour
     const atomo = sucursales.atomo
+    const blowmax = sucursales.blowmax
     const cp = readStoredCp()
 
     abortRef.current?.abort()
@@ -490,6 +492,7 @@ export function ManualLinksPage() {
           coto: coto?.postalCode || cp,
           carrefour: carrefour?.postalCode || cp,
           atomo: atomo?.postalCode || cp,
+          blowmax: blowmax?.postalCode || cp,
         },
         sellersByStore: {
           jumbo: jumbo?.sellerIds,
@@ -498,6 +501,7 @@ export function ManualLinksPage() {
           coto: coto?.sellerIds,
           carrefour: carrefour?.sellerIds,
           atomo: atomo?.sellerIds,
+          blowmax: blowmax?.sellerIds,
         },
         geoByStore: {
           jumbo: jumbo?.geoCoordinates,

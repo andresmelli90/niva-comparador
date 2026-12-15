@@ -122,6 +122,7 @@ export function OffersPage() {
           coto: r.coto.find((s) => s.id === stored.coto) || r.coto[0],
           carrefour: r.carrefour.find((s) => s.id === stored.carrefour) || r.carrefour[0],
           atomo: r.atomo.find((s) => s.id === stored.atomo) || r.atomo[0],
+          blowmax: r.blowmax.find((s) => s.id === stored.blowmax) || r.blowmax[0],
         })
       })
       .finally(() => {

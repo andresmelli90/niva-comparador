@@ -9,6 +9,8 @@ import { forwardVtex, storeKeyFromProxyPrefix } from './server/vtexProxy.mjs'
 import { forwardCoto } from './server/cotoProxy.mjs'
 // @ts-expect-error sin tipos para .mjs
 import { forwardAtomo } from './server/atomoProxy.mjs'
+// @ts-expect-error sin tipos para .mjs
+import { forwardBlowmax } from './server/blowmaxProxy.mjs'
 
 const PREFIXES = ['/vtex/jumbo', '/vtex/changomas', '/vtex/vea', '/vtex/carrefour']
 
@@ -53,6 +55,26 @@ function vtexDevProxy(): Plugin {
             res.end(result.body)
           } catch (err) {
             console.error('[atomo-dev-proxy]', err)
+            res.statusCode = 502
+            res.setHeader('Content-Type', 'application/json')
+            res.end(JSON.stringify({ error: 'proxy_failed' }))
+          }
+          return
+        }
+
+        if (pathOnly === '/blowmax' || pathOnly.startsWith('/blowmax/')) {
+          try {
+            const result = await forwardBlowmax({
+              pathWithQuery: raw.slice('/blowmax'.length) || '/',
+              method: req.method || 'GET',
+            })
+            res.statusCode = result.status
+            for (const [k, v] of Object.entries(result.headers)) {
+              if (typeof v === 'string') res.setHeader(k, v)
+            }
+            res.end(result.body)
+          } catch (err) {
+            console.error('[blowmax-dev-proxy]', err)
             res.statusCode = 502
             res.setHeader('Content-Type', 'application/json')
             res.end(JSON.stringify({ error: 'proxy_failed' }))
