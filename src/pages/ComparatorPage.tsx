@@ -1,5 +1,6 @@
 import {
   Check,
+  ChevronDown,
   Download,
   ExternalLink,
   Link2,
@@ -8,6 +9,7 @@ import {
   RefreshCw,
   Search,
   Share2,
+  SlidersHorizontal,
   Unlink,
   X,
 } from 'lucide-react'
@@ -47,8 +49,10 @@ import { APP_NAME } from '../lib/brand'
 import {
   persistEnabledStores,
   readEnabledStores,
+  readFiltersOpen,
   readStoredCp,
   readStoredSucursalIds,
+  writeFiltersOpen,
   writeStoredCp,
   writeStoredSucursalIds,
 } from '../lib/prefs'
@@ -398,6 +402,7 @@ export function ComparatorPage() {
   const [enrichPdp, setEnrichPdp] = useState(true)
   const [onlyPaired, setOnlyPaired] = useState(false)
   const [categoryFilter, setCategoryFilter] = useState<NivaCategoryId | 'all'>('all')
+  const [filtersOpen, setFiltersOpen] = useState(() => readFiltersOpen())
   const [enabledStores, setEnabledStores] = useState<StoreId[]>(
     () => sharedBoot.stores || readEnabledStores(),
   )
@@ -497,6 +502,48 @@ export function ComparatorPage() {
   const selectedChango = changoStores.find((s) => s.id === changoSucursalId)
   const selectedVea = veaStores.find((s) => s.id === veaSucursalId)
   const selectedCoto = cotoStores.find((s) => s.id === cotoSucursalId)
+  const selectedCarrefour = carrefourStores.find((s) => s.id === carrefourSucursalId)
+  const selectedAtomo = atomoStores.find((s) => s.id === atomoSucursalId)
+
+  const filtersSummary = useMemo(() => {
+    const storeNames = enabledStores.map((id) => STORES[id].nombre)
+    const sucursales = [
+      enabledStores.includes('jumbo') ? selectedJumbo?.nombre : null,
+      enabledStores.includes('changomas') ? selectedChango?.nombre : null,
+      enabledStores.includes('vea') ? selectedVea?.nombre : null,
+      enabledStores.includes('coto') ? selectedCoto?.nombre : null,
+      enabledStores.includes('carrefour') ? selectedCarrefour?.nombre : null,
+      enabledStores.includes('atomo') ? selectedAtomo?.nombre : null,
+    ].filter(Boolean) as string[]
+    const storesPart =
+      storeNames.length === STORE_IDS.length
+        ? 'Todos los supers'
+        : storeNames.length
+          ? storeNames.join(', ')
+          : 'Sin supers'
+    const branchPart = sucursales.length
+      ? sucursales.length <= 2
+        ? sucursales.join(' · ')
+        : `${sucursales.slice(0, 2).join(' · ')} +${sucursales.length - 2}`
+      : null
+    return branchPart ? `${storesPart} · ${branchPart}` : storesPart
+  }, [
+    enabledStores,
+    selectedJumbo,
+    selectedChango,
+    selectedVea,
+    selectedCoto,
+    selectedCarrefour,
+    selectedAtomo,
+  ])
+
+  function toggleFiltersOpen() {
+    setFiltersOpen((prev) => {
+      const next = !prev
+      writeFiltersOpen(next)
+      return next
+    })
+  }
 
   function applySucursalCp(s?: Sucursal) {
     const cp = (s?.postalCode || '').replace(/\D/g, '').slice(0, 8)
@@ -1016,171 +1063,199 @@ export function ComparatorPage() {
           </button>
         </div>
 
-        <fieldset className="mt-4">
-          <legend className={fieldLabel()}>Supermercados en resultados</legend>
-          <div className="flex flex-wrap gap-x-4 gap-y-2">
-            {STORE_IDS.map((id) => {
-              const checked = enabledStores.includes(id)
-              return (
-                <label
-                  key={id}
-                  className="inline-flex cursor-pointer items-center gap-2 text-sm text-ink"
-                >
+        <div className="mt-4 border-t border-line pt-3">
+          <button
+            type="button"
+            className="flex w-full items-start gap-2 rounded-lg px-1 py-1.5 text-left transition hover:bg-brand-soft/50"
+            aria-expanded={filtersOpen}
+            onClick={toggleFiltersOpen}
+          >
+            <SlidersHorizontal className="mt-0.5 size-4 shrink-0 text-brand" />
+            <span className="min-w-0 flex-1">
+              <span className="flex items-center gap-2 text-sm font-semibold text-ink">
+                Filtros
+                <ChevronDown
+                  className={`size-4 text-muted transition ${filtersOpen ? 'rotate-180' : ''}`}
+                />
+              </span>
+              {!filtersOpen ? (
+                <span className="mt-0.5 block truncate text-xs text-muted">{filtersSummary}</span>
+              ) : null}
+            </span>
+          </button>
+
+          {filtersOpen ? (
+            <div className="mt-3 space-y-4">
+              <fieldset>
+                <legend className={fieldLabel()}>Supermercados en resultados</legend>
+                <div className="flex flex-wrap gap-x-4 gap-y-2">
+                  {STORE_IDS.map((id) => {
+                    const checked = enabledStores.includes(id)
+                    return (
+                      <label
+                        key={id}
+                        className="inline-flex cursor-pointer items-center gap-2 text-sm text-ink"
+                      >
+                        <input
+                          type="checkbox"
+                          className="size-4 accent-brand"
+                          checked={checked}
+                          disabled={checked && enabledStores.length === 1}
+                          onChange={() => toggleStore(id)}
+                        />
+                        <span className={checked ? 'font-semibold' : 'text-muted'}>
+                          {STORES[id].nombre}
+                        </span>
+                      </label>
+                    )
+                  })}
+                </div>
+              </fieldset>
+
+              <div
+                className={`grid gap-4 sm:grid-cols-2 lg:grid-cols-3 ${loadingStores ? 'opacity-80' : ''}`}
+              >
+                <div className={!enabledStores.includes('jumbo') ? 'opacity-45' : undefined}>
+                  <SucursalCombobox
+                    label="Sucursal Jumbo"
+                    stores={jumboStores}
+                    value={jumboSucursalId}
+                    loading={loadingStores}
+                    disabled={!enabledStores.includes('jumbo')}
+                    onChange={(id) => {
+                      setJumboSucursalId(id)
+                      jumboSucursalIdRef.current = id
+                      applySucursalCp(jumboStores.find((s) => s.id === id))
+                    }}
+                  />
+                  {selectedJumbo?.address ? (
+                    <p className="mt-1 text-xs text-muted">{selectedJumbo.address}</p>
+                  ) : null}
+                </div>
+                <div className={!enabledStores.includes('changomas') ? 'opacity-45' : undefined}>
+                  <SucursalCombobox
+                    label="Sucursal Chango Más"
+                    stores={changoStores}
+                    value={changoSucursalId}
+                    loading={loadingStores}
+                    disabled={!enabledStores.includes('changomas')}
+                    onChange={(id) => {
+                      setChangoSucursalId(id)
+                      changoSucursalIdRef.current = id
+                      applySucursalCp(changoStores.find((s) => s.id === id))
+                    }}
+                  />
+                  {selectedChango?.address ? (
+                    <p className="mt-1 text-xs text-muted">
+                      {selectedChango.address}
+                      {selectedChango.city ? `, ${selectedChango.city}` : ''}
+                    </p>
+                  ) : null}
+                </div>
+                <div className={!enabledStores.includes('vea') ? 'opacity-45' : undefined}>
+                  <SucursalCombobox
+                    label="Sucursal Vea"
+                    stores={veaStores}
+                    value={veaSucursalId}
+                    loading={loadingStores}
+                    disabled={!enabledStores.includes('vea')}
+                    onChange={(id) => {
+                      setVeaSucursalId(id)
+                      veaSucursalIdRef.current = id
+                      applySucursalCp(veaStores.find((s) => s.id === id))
+                    }}
+                  />
+                  {selectedVea?.address ? (
+                    <p className="mt-1 text-xs text-muted">
+                      {selectedVea.address}
+                      {selectedVea.city ? `, ${selectedVea.city}` : ''}
+                    </p>
+                  ) : null}
+                </div>
+                <div className={!enabledStores.includes('coto') ? 'opacity-45' : undefined}>
+                  <SucursalCombobox
+                    label="Sucursal Coto"
+                    stores={cotoStores}
+                    value={cotoSucursalId}
+                    loading={loadingStores}
+                    disabled={!enabledStores.includes('coto')}
+                    emptyHint="Sin sucursales Coto"
+                    onChange={(id) => {
+                      setCotoSucursalId(id)
+                      cotoSucursalIdRef.current = id
+                      applySucursalCp(cotoStores.find((s) => s.id === id))
+                    }}
+                  />
+                  {selectedCoto?.address ? (
+                    <p className="mt-1 text-xs text-muted">
+                      {selectedCoto.address}
+                      {selectedCoto.city ? `, ${selectedCoto.city}` : ''}
+                    </p>
+                  ) : null}
+                </div>
+                <div className={!enabledStores.includes('carrefour') ? 'opacity-45' : undefined}>
+                  <SucursalCombobox
+                    label="Sucursal Carrefour"
+                    stores={carrefourStores}
+                    value={carrefourSucursalId}
+                    loading={loadingStores}
+                    disabled={!enabledStores.includes('carrefour')}
+                    onChange={(id) => {
+                      setCarrefourSucursalId(id)
+                      carrefourSucursalIdRef.current = id
+                      applySucursalCp(carrefourStores.find((s) => s.id === id))
+                    }}
+                  />
+                </div>
+                <div className={!enabledStores.includes('atomo') ? 'opacity-45' : undefined}>
+                  <SucursalCombobox
+                    label="Átomo"
+                    stores={atomoStores}
+                    value={atomoSucursalId}
+                    loading={loadingStores}
+                    disabled={!enabledStores.includes('atomo')}
+                    emptyHint="Átomo Online"
+                    onChange={(id) => {
+                      setAtomoSucursalId(id)
+                      atomoSucursalIdRef.current = id
+                      applySucursalCp(atomoStores.find((s) => s.id === id))
+                    }}
+                  />
+                  <p className="mt-1 text-xs text-muted">
+                    Catálogo online (cobertura Mendoza / Cuyo)
+                  </p>
+                </div>
+              </div>
+
+              <p className="text-xs text-muted">
+                Escribí en el combo para filtrar por nombre, ciudad o CP. El precio sale de la
+                sucursal elegida. “Ver” no lleva tu local: elegilo también en su web.
+              </p>
+
+              <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap">
+                <label className="flex items-start gap-2 text-sm text-muted">
                   <input
                     type="checkbox"
-                    className="size-4 accent-brand"
-                    checked={checked}
-                    disabled={checked && enabledStores.length === 1}
-                    onChange={() => toggleStore(id)}
+                    className="mt-1 accent-brand"
+                    checked={enrichPdp}
+                    onChange={(e) => setEnrichPdp(e.target.checked)}
                   />
-                  <span className={checked ? 'font-semibold' : 'text-muted'}>
-                    {STORES[id].nombre}
+                  <span>
+                    Chango/Carrefour: leer fichas (más lento) para confirmar promos “llevando N”.
                   </span>
                 </label>
-              )
-            })}
-          </div>
-        </fieldset>
-
-        <div
-          className={`mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3 ${loadingStores ? 'opacity-80' : ''}`}
-        >
-          <div className={!enabledStores.includes('jumbo') ? 'opacity-45' : undefined}>
-            <SucursalCombobox
-              label="Sucursal Jumbo"
-              stores={jumboStores}
-              value={jumboSucursalId}
-              loading={loadingStores}
-              disabled={!enabledStores.includes('jumbo')}
-              onChange={(id) => {
-                setJumboSucursalId(id)
-                jumboSucursalIdRef.current = id
-                applySucursalCp(jumboStores.find((s) => s.id === id))
-              }}
-            />
-            {selectedJumbo?.address ? (
-              <p className="mt-1 text-xs text-muted">{selectedJumbo.address}</p>
-            ) : null}
-          </div>
-          <div className={!enabledStores.includes('changomas') ? 'opacity-45' : undefined}>
-            <SucursalCombobox
-              label="Sucursal Chango Más"
-              stores={changoStores}
-              value={changoSucursalId}
-              loading={loadingStores}
-              disabled={!enabledStores.includes('changomas')}
-              onChange={(id) => {
-                setChangoSucursalId(id)
-                changoSucursalIdRef.current = id
-                applySucursalCp(changoStores.find((s) => s.id === id))
-              }}
-            />
-            {selectedChango?.address ? (
-              <p className="mt-1 text-xs text-muted">
-                {selectedChango.address}
-                {selectedChango.city ? `, ${selectedChango.city}` : ''}
-              </p>
-            ) : null}
-          </div>
-          <div className={!enabledStores.includes('vea') ? 'opacity-45' : undefined}>
-            <SucursalCombobox
-              label="Sucursal Vea"
-              stores={veaStores}
-              value={veaSucursalId}
-              loading={loadingStores}
-              disabled={!enabledStores.includes('vea')}
-              onChange={(id) => {
-                setVeaSucursalId(id)
-                veaSucursalIdRef.current = id
-                applySucursalCp(veaStores.find((s) => s.id === id))
-              }}
-            />
-            {selectedVea?.address ? (
-              <p className="mt-1 text-xs text-muted">
-                {selectedVea.address}
-                {selectedVea.city ? `, ${selectedVea.city}` : ''}
-              </p>
-            ) : null}
-          </div>
-          <div className={!enabledStores.includes('coto') ? 'opacity-45' : undefined}>
-            <SucursalCombobox
-              label="Sucursal Coto"
-              stores={cotoStores}
-              value={cotoSucursalId}
-              loading={loadingStores}
-              disabled={!enabledStores.includes('coto')}
-              emptyHint="Sin sucursales Coto"
-              onChange={(id) => {
-                setCotoSucursalId(id)
-                cotoSucursalIdRef.current = id
-                applySucursalCp(cotoStores.find((s) => s.id === id))
-              }}
-            />
-            {selectedCoto?.address ? (
-              <p className="mt-1 text-xs text-muted">
-                {selectedCoto.address}
-                {selectedCoto.city ? `, ${selectedCoto.city}` : ''}
-              </p>
-            ) : null}
-          </div>
-          <div className={!enabledStores.includes('carrefour') ? 'opacity-45' : undefined}>
-            <SucursalCombobox
-              label="Sucursal Carrefour"
-              stores={carrefourStores}
-              value={carrefourSucursalId}
-              loading={loadingStores}
-              disabled={!enabledStores.includes('carrefour')}
-              onChange={(id) => {
-                setCarrefourSucursalId(id)
-                carrefourSucursalIdRef.current = id
-                applySucursalCp(carrefourStores.find((s) => s.id === id))
-              }}
-            />
-          </div>
-          <div className={!enabledStores.includes('atomo') ? 'opacity-45' : undefined}>
-            <SucursalCombobox
-              label="Átomo"
-              stores={atomoStores}
-              value={atomoSucursalId}
-              loading={loadingStores}
-              disabled={!enabledStores.includes('atomo')}
-              emptyHint="Átomo Online"
-              onChange={(id) => {
-                setAtomoSucursalId(id)
-                atomoSucursalIdRef.current = id
-                applySucursalCp(atomoStores.find((s) => s.id === id))
-              }}
-            />
-            <p className="mt-1 text-xs text-muted">Catálogo online (cobertura Mendoza / Cuyo)</p>
-          </div>
-        </div>
-
-        <p className="mt-3 text-xs text-muted">
-          Escribí en el combo para filtrar por nombre, ciudad o CP. El precio sale de la sucursal
-          elegida. “Ver” no lleva tu local: elegilo también en su web.
-        </p>
-
-        <div className="mt-4 flex flex-col gap-3 sm:flex-row sm:flex-wrap">
-          <label className="flex items-start gap-2 text-sm text-muted">
-            <input
-              type="checkbox"
-              className="mt-1 accent-brand"
-              checked={enrichPdp}
-              onChange={(e) => setEnrichPdp(e.target.checked)}
-            />
-            <span>
-              Chango/Carrefour: leer fichas (más lento) para confirmar promos “llevando N”.
-            </span>
-          </label>
-          <label className="flex items-start gap-2 text-sm text-muted">
-            <input
-              type="checkbox"
-              className="mt-1 accent-brand"
-              checked={onlyPaired}
-              onChange={(e) => setOnlyPaired(e.target.checked)}
-            />
-            <span>Solo productos matcheados en 2+ tiendas</span>
-          </label>
+                <label className="flex items-start gap-2 text-sm text-muted">
+                  <input
+                    type="checkbox"
+                    className="mt-1 accent-brand"
+                    checked={onlyPaired}
+                    onChange={(e) => setOnlyPaired(e.target.checked)}
+                  />
+                  <span>Solo productos matcheados en 2+ tiendas</span>
+                </label>
+              </div>
+            </div>
+          ) : null}
         </div>
       </form>
 

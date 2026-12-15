@@ -3,6 +3,7 @@ import { STORE_IDS, type StoreId } from './vtex'
 export const CP_STORAGE_KEY = 'niva-comparador-cp'
 export const SUCURSAL_STORAGE_KEY = 'niva-comparador-sucursales'
 export const STORES_ENABLED_KEY = 'niva-comparador-stores-enabled'
+export const FILTERS_OPEN_KEY = 'niva-comparador-filters-open'
 
 export type StoredSucursalIds = {
   jumbo: string
@@ -75,6 +76,25 @@ export function readEnabledStores(): StoreId[] {
 export function persistEnabledStores(stores: StoreId[]) {
   try {
     localStorage.setItem(STORES_ENABLED_KEY, JSON.stringify(stores))
+  } catch {
+    /* ignore */
+  }
+}
+
+/** Preferencia UI: panel de filtros en Comparar. Default abierto. */
+export function readFiltersOpen(): boolean {
+  try {
+    const raw = localStorage.getItem(FILTERS_OPEN_KEY)
+    if (raw == null) return true
+    return raw === '1' || raw === 'true'
+  } catch {
+    return true
+  }
+}
+
+export function writeFiltersOpen(open: boolean) {
+  try {
+    localStorage.setItem(FILTERS_OPEN_KEY, open ? '1' : '0')
   } catch {
     /* ignore */
   }
