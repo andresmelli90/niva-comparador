@@ -75,7 +75,6 @@ function normalizeAtomoProduct(item: AtomoSearchItem): StoreProduct | null {
   const price = parseAtomoPrice(item.price)
   const ean = eanFromAtomoLink(link)
   const sku = skuFromAtomoLink(link)
-  const categoriaHint = [item.cname, item.feats, nombre].filter(Boolean).join(' ')
 
   return {
     nombre,
