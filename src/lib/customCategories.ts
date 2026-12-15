@@ -9,6 +9,9 @@ import { readStoredCp, readStoredSucursalIds } from './prefs'
 import { listAllSucursales, type Sucursal } from './stores'
 import { searchStoreProducts, type StoreId, type StoreProduct } from './vtex'
 
+export type { ProductRef }
+export { memberLabel, memberSearchQuery, productToRef }
+
 export const CUSTOM_CATEGORIES_KEY = 'niva-comparador-custom-categories'
 
 export type CustomCategory = {
@@ -132,8 +135,6 @@ export function removeMemberFromCategory(
   writeCustomCategories(next)
   return next
 }
-
-export { memberLabel, memberSearchQuery, productToRef }
 
 function pickBestMatch(items: StoreProduct[], member: ProductRef): StoreProduct | null {
   const exact = items.find((p) => productMatchesManualMember(p, member))
