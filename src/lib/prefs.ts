@@ -81,11 +81,16 @@ export function persistEnabledStores(stores: StoreId[]) {
   }
 }
 
-/** Preferencia UI: panel de filtros en Comparar. Default abierto. */
+/** Preferencia UI: panel de filtros en Comparar. Default cerrado en mobile. */
 export function readFiltersOpen(): boolean {
   try {
     const raw = localStorage.getItem(FILTERS_OPEN_KEY)
-    if (raw == null) return true
+    if (raw == null) {
+      if (typeof window !== 'undefined' && window.matchMedia('(max-width: 767px)').matches) {
+        return false
+      }
+      return true
+    }
     return raw === '1' || raw === 'true'
   } catch {
     return true

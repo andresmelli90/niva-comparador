@@ -197,7 +197,7 @@ export function OffersPage() {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="font-display text-3xl font-bold tracking-tight sm:text-4xl">Descuentos</h1>
+        <h1 className="font-display text-2xl font-bold tracking-tight sm:text-4xl">Descuentos</h1>
         <p className="mt-2 max-w-2xl text-sm text-muted sm:text-base">
           Ofertas de la sucursal elegida en{' '}
           <Link to="/app" className="font-semibold text-brand hover:underline">
@@ -208,15 +208,15 @@ export function OffersPage() {
         </p>
       </div>
 
-      <div className="flex flex-wrap gap-2">
+      <div className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
         {storeTabs.map((id) => (
           <button
             key={id}
             type="button"
             className={
               storeId === id
-                ? btnPrimary('h-9 px-3 text-xs sm:text-sm')
-                : btnGhost('h-9 px-3 text-xs sm:text-sm')
+                ? btnPrimary('h-9 shrink-0 px-3 text-xs sm:text-sm')
+                : btnGhost('h-9 shrink-0 px-3 text-xs sm:text-sm')
             }
             onClick={() => setStoreId(id)}
           >
@@ -225,7 +225,7 @@ export function OffersPage() {
         ))}
         <button
           type="button"
-          className={btnGhost('h-9 px-3 text-xs sm:text-sm')}
+          className={btnGhost('h-9 shrink-0 px-3 text-xs sm:text-sm')}
           disabled={loading || loadingStores}
           onClick={() => void loadOffers(storeId)}
           title="Actualizar"
@@ -290,13 +290,13 @@ export function OffersPage() {
         <div className="space-y-6">
           <div>
             <p className={fieldLabel()}>Categoría Niva</p>
-            <div className="flex flex-wrap gap-2">
+            <div className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
               <button
                 type="button"
                 className={
                   categoryFilter === 'all'
-                    ? btnPrimary('h-8 px-2.5 text-xs')
-                    : btnGhost('h-8 px-2.5 text-xs')
+                    ? btnPrimary('h-8 shrink-0 px-2.5 text-xs')
+                    : btnGhost('h-8 shrink-0 px-2.5 text-xs')
                 }
                 onClick={() => setCategoryFilter('all')}
               >
@@ -308,8 +308,8 @@ export function OffersPage() {
                   type="button"
                   className={
                     categoryFilter === c.id
-                      ? btnPrimary('h-8 px-2.5 text-xs')
-                      : btnGhost('h-8 px-2.5 text-xs')
+                      ? btnPrimary('h-8 shrink-0 px-2.5 text-xs')
+                      : btnGhost('h-8 shrink-0 px-2.5 text-xs')
                   }
                   onClick={() => setCategoryFilter(c.id)}
                 >

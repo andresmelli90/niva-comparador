@@ -1,7 +1,6 @@
 import {
   Check,
   ChevronDown,
-  Download,
   ExternalLink,
   Link2,
   LoaderCircle,
@@ -23,7 +22,6 @@ import {
   nivaCategoryName,
   type NivaCategoryId,
 } from '../lib/categories'
-import { downloadCsv, matchedRowsToCsv } from '../lib/csv'
 import {
   canLinkRows,
   linkMatchedRows,
@@ -258,28 +256,26 @@ const ComparisonCard = memo(function ComparisonCard({
         }`,
       )}
     >
-      <header className="border-b border-line px-4 py-3 sm:px-5">
-        <div className="flex items-start justify-between gap-3">
-          <div className="flex min-w-0 items-start gap-3">
-            <ProductThumb src={row.imagen} alt={row.nombre} />
-            <div className="min-w-0">
-              <h2 className="text-base font-semibold leading-snug text-ink sm:text-lg">
+      <header className="border-b border-line px-3 py-3 sm:px-5">
+        <div className="flex items-start gap-3">
+          <ProductThumb src={row.imagen} alt={row.nombre} />
+          <div className="min-w-0 flex-1">
+            <div className="flex items-start justify-between gap-2">
+              <h2 className="text-sm font-semibold leading-snug text-ink sm:text-lg">
                 {row.nombre}
               </h2>
-              <p className="mt-1 text-xs text-muted sm:text-sm">
-                {row.marca}
-                {row.ean ? ` · EAN ${row.ean}` : ''}
-                {row.categoriaNiva ? ` · ${nivaCategoryName(row.categoriaNiva)}` : ''}
-              </p>
+              <span
+                className={`shrink-0 rounded-lg px-2 py-1 text-[10px] font-semibold uppercase tracking-wide sm:text-[11px] ${kindBadgeClass(row.kind)}`}
+              >
+                {kindLabel(row.kind)}
+              </span>
             </div>
-          </div>
-          <div className="flex shrink-0 flex-col items-end gap-2">
-            <span
-              className={`rounded-lg px-2 py-1 text-[11px] font-semibold uppercase tracking-wide ${kindBadgeClass(row.kind)}`}
-            >
-              {kindLabel(row.kind)}
-            </span>
-            <div className="flex flex-wrap justify-end gap-1.5">
+            <p className="mt-1 text-xs text-muted sm:text-sm">
+              {row.marca}
+              {row.ean ? ` · EAN ${row.ean}` : ''}
+              {row.categoriaNiva ? ` · ${nivaCategoryName(row.categoriaNiva)}` : ''}
+            </p>
+            <div className="mt-2 flex flex-wrap gap-1.5">
               {canAdd ? (
                 <button
                   type="button"
@@ -377,6 +373,8 @@ const ProductQueryInput = memo(function ProductQueryInput({
       onChange={(e) => setValue(e.target.value)}
       placeholder="ej. aquarius pomelo"
       autoComplete="off"
+      enterKeyHint="search"
+      inputMode="search"
     />
   )
 })
@@ -942,13 +940,6 @@ export function ComparatorPage() {
     return () => window.clearTimeout(t)
   }, [loadingStores, jumboStores, changoStores, veaStores, cotoStores, carrefourStores])
 
-  function handleExport() {
-    if (!visible.length) return
-    const stamp = new Date().toISOString().slice(0, 10)
-    const safe = (lastQuery || 'precios').replace(/[^\w\-]+/g, '_').slice(0, 40)
-    downloadCsv(`niva-comparador-${safe}-${stamp}.csv`, matchedRowsToCsv(visible))
-  }
-
   function toggleStore(id: StoreId) {
     setEnabledStores((prev) => {
       const on = prev.includes(id)
@@ -990,27 +981,46 @@ export function ComparatorPage() {
   }
 
   return (
-    <div className={`space-y-6 ${showMobileShareBar ? 'pb-24 sm:pb-0' : ''}`}>
+    <div className={`space-y-5 sm:space-y-6 ${showMobileShareBar ? 'pb-20 md:pb-0' : ''}`}>
       <div>
-        <h1 className="font-display text-3xl font-bold tracking-tight sm:text-4xl">Comparar precios</h1>
+        <h1 className="font-display text-2xl font-bold tracking-tight sm:text-4xl">Comparar precios</h1>
         <p className="mt-2 max-w-2xl text-sm text-muted sm:text-base">
-          Jumbo, Chango Más, Vea, Coto, Carrefour y Átomo. Filtrá el local en cada combo (Átomo es
-          catálogo online). Si un producto quedó separado, usá{' '}
-          <span className="font-semibold text-ink">Unir</span> o gestioná todo en{' '}
-          <Link
-            to="/app/uniones"
-            className="font-semibold text-brand-dark underline-offset-2 hover:underline"
-          >
-            Uniones
-          </Link>
-          . Listas propias en{' '}
-          <Link
-            to="/app/categorias"
-            className="font-semibold text-brand-dark underline-offset-2 hover:underline"
-          >
-            Categorías
-          </Link>
-          .
+          <span className="sm:hidden">
+            Compará supers y elegí sucursal en Filtros. Uní productos en{' '}
+            <Link
+              to="/app/uniones"
+              className="font-semibold text-brand-dark underline-offset-2 hover:underline"
+            >
+              Uniones
+            </Link>{' '}
+            o armá listas en{' '}
+            <Link
+              to="/app/categorias"
+              className="font-semibold text-brand-dark underline-offset-2 hover:underline"
+            >
+              Categorías
+            </Link>
+            .
+          </span>
+          <span className="hidden sm:inline">
+            Jumbo, Chango Más, Vea, Coto, Carrefour y Átomo. Filtrá el local en cada combo (Átomo es
+            catálogo online). Si un producto quedó separado, usá{' '}
+            <span className="font-semibold text-ink">Unir</span> o gestioná todo en{' '}
+            <Link
+              to="/app/uniones"
+              className="font-semibold text-brand-dark underline-offset-2 hover:underline"
+            >
+              Uniones
+            </Link>
+            . Listas propias en{' '}
+            <Link
+              to="/app/categorias"
+              className="font-semibold text-brand-dark underline-offset-2 hover:underline"
+            >
+              Categorías
+            </Link>
+            .
+          </span>
         </p>
       </div>
 
@@ -1030,8 +1040,8 @@ export function ComparatorPage() {
           void runSearch(q)
         }}
       >
-        <div className="grid gap-4 sm:grid-cols-[1fr_7rem_auto] sm:items-end">
-          <div>
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
+          <div className="min-w-0 flex-1">
             <label htmlFor="q" className={fieldLabel()}>
               Producto o marca
             </label>
@@ -1040,27 +1050,42 @@ export function ComparatorPage() {
               defaultValue={lastQuery || initialQ}
             />
           </div>
-          <div>
-            <label htmlFor="limit" className={fieldLabel()}>
-              Por tienda
-            </label>
-            <select
-              id="limit"
-              className={fieldInput()}
-              value={limit}
-              onChange={(e) => setLimit(Number(e.target.value))}
-            >
-              {[6, 12, 24, 36].map((n) => (
-                <option key={n} value={n}>
-                  {n}
-                </option>
-              ))}
-            </select>
+          <div className="flex items-end gap-3">
+            <div className="w-[5.75rem] shrink-0 sm:w-[6.5rem]">
+              <label htmlFor="limit" className={fieldLabel()}>
+                Por tienda
+              </label>
+              <select
+                id="limit"
+                className={fieldInput('h-11')}
+                value={limit}
+                onChange={(e) => setLimit(Number(e.target.value))}
+              >
+                {[6, 12, 24, 36].map((n) => (
+                  <option key={n} value={n}>
+                    {n}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="min-w-0 flex-1 sm:w-auto sm:flex-none">
+              <span className={fieldLabel('invisible select-none')} aria-hidden>
+                Buscar
+              </span>
+              <button
+                type="submit"
+                className={btnPrimary('h-11 w-full border border-transparent py-0 sm:min-w-[7.5rem]')}
+                disabled={loading}
+              >
+                {loading ? (
+                  <LoaderCircle className="size-4 animate-spin" />
+                ) : (
+                  <Search className="size-4" />
+                )}
+                Buscar
+              </button>
+            </div>
           </div>
-          <button type="submit" className={btnPrimary('h-11 w-full sm:w-auto')} disabled={loading}>
-            {loading ? <LoaderCircle className="size-4 animate-spin" /> : <Search className="size-4" />}
-            Buscar
-          </button>
         </div>
 
         <div className="mt-4 border-t border-line pt-3">
@@ -1262,13 +1287,13 @@ export function ComparatorPage() {
       {matched.length > 0 ? (
         <div>
           <p className={fieldLabel()}>Categoría Niva</p>
-          <div className="flex flex-wrap gap-2">
+          <div className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
             <button
               type="button"
               className={
                 categoryFilter === 'all'
-                  ? btnPrimary('h-8 px-2.5 text-xs')
-                  : btnGhost('h-8 px-2.5 text-xs')
+                  ? btnPrimary('h-8 shrink-0 px-2.5 text-xs')
+                  : btnGhost('h-8 shrink-0 px-2.5 text-xs')
               }
               onClick={() => setCategoryFilter('all')}
             >
@@ -1280,8 +1305,8 @@ export function ComparatorPage() {
                 type="button"
                 className={
                   categoryFilter === c.id
-                    ? btnPrimary('h-8 px-2.5 text-xs')
-                    : btnGhost('h-8 px-2.5 text-xs')
+                    ? btnPrimary('h-8 shrink-0 px-2.5 text-xs')
+                    : btnGhost('h-8 shrink-0 px-2.5 text-xs')
                 }
                 onClick={() => setCategoryFilter(c.id)}
               >
@@ -1325,7 +1350,7 @@ export function ComparatorPage() {
         <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row">
           <button
             type="button"
-            className={btnGhost('hidden h-11 w-full sm:inline-flex sm:w-auto')}
+            className={btnGhost('hidden h-11 sm:inline-flex sm:w-auto')}
             onClick={() => void handleShareLink()}
             title="Compartir link con producto, CP, supers y sucursales"
           >
@@ -1346,23 +1371,14 @@ export function ComparatorPage() {
             <RefreshCw className={`size-4 ${loading ? 'animate-spin' : ''}`} />
             Actualizar
           </button>
-          <button
-            type="button"
-            className={btnGhost('h-11 w-full sm:w-auto')}
-            disabled={!visible.length || loading}
-            onClick={handleExport}
-          >
-            <Download className="size-4" />
-            Exportar CSV
-          </button>
         </div>
       </div>
 
       {showMobileShareBar ? (
-        <div className="fixed inset-x-0 bottom-0 z-30 border-t border-line bg-paper/95 p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur sm:hidden">
+        <div className="fixed inset-x-0 bottom-[calc(3.75rem+env(safe-area-inset-bottom))] z-30 border-t border-line bg-paper/95 p-2.5 backdrop-blur md:hidden">
           <button
             type="button"
-            className={btnPrimary('h-12 w-full text-base')}
+            className={btnPrimary('h-11 w-full')}
             onClick={() => void handleShareLink()}
           >
             {shareFeedback ? <Check className="size-4" /> : <Share2 className="size-4" />}

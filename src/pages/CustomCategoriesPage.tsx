@@ -366,7 +366,7 @@ export function CustomCategoriesPage() {
 
           <form
             onSubmit={handleCreate}
-            className={panel('flex flex-col gap-3 p-4 sm:flex-row sm:items-end sm:p-5')}
+            className={panel('flex flex-col gap-3 p-3 sm:flex-row sm:items-end sm:p-5')}
           >
             <div className="min-w-0 flex-1">
               <label className={fieldLabel()} htmlFor="cat-name">
@@ -378,9 +378,14 @@ export function CustomCategoriesPage() {
                 value={newName}
                 onChange={(e) => setNewName(e.target.value)}
                 placeholder="Ej: leche deslactosada"
+                enterKeyHint="done"
               />
             </div>
-            <button type="submit" className={btnPrimary('h-11')} disabled={!newName.trim()}>
+            <button
+              type="submit"
+              className={btnPrimary('h-11 w-full sm:w-auto')}
+              disabled={!newName.trim()}
+            >
               <FolderPlus className="size-4" />
               Crear
             </button>
@@ -394,7 +399,7 @@ export function CustomCategoriesPage() {
             <ul className="space-y-3">
               {cats.map((cat) => (
                 <li key={cat.id} className={panel('overflow-hidden')}>
-                  <div className="flex flex-wrap items-center justify-between gap-3 p-4">
+                  <div className="flex flex-col gap-3 p-3 sm:flex-row sm:items-center sm:justify-between sm:p-4">
                     <button
                       type="button"
                       onClick={() => openDetail(cat.id)}
@@ -406,19 +411,19 @@ export function CustomCategoriesPage() {
                         {formatDate(cat.createdAt)}
                       </span>
                     </button>
-                    <div className="flex flex-wrap gap-2">
+                    <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
                       <button
                         type="button"
-                        className={btnPrimary('h-9 px-3 text-xs')}
+                        className={btnPrimary('h-10 w-full px-3 text-xs sm:h-9 sm:w-auto')}
                         disabled={cat.members.length === 0}
                         onClick={() => void openPrices(cat.id)}
                       >
                         <Scale className="size-3.5" />
-                        Comparar precios
+                        Precios
                       </button>
                       <button
                         type="button"
-                        className={btnGhost('h-9 px-3 text-xs')}
+                        className={btnGhost('h-10 w-full px-3 text-xs sm:h-9 sm:w-auto')}
                         onClick={() => openDetail(cat.id)}
                       >
                         <Pencil className="size-3.5" />
@@ -698,10 +703,10 @@ export function CustomCategoriesPage() {
 
           {screen.kind === 'detail' ? (
             <>
-              <div className="flex flex-wrap gap-2">
+              <div className="grid grid-cols-1 gap-2 sm:flex sm:flex-wrap">
                 <button
                   type="button"
-                  className={btnPrimary()}
+                  className={btnPrimary('w-full sm:w-auto')}
                   disabled={activeCat.members.length === 0}
                   onClick={() => void openPrices(activeCat.id)}
                 >
@@ -710,7 +715,7 @@ export function CustomCategoriesPage() {
                 </button>
                 <button
                   type="button"
-                  className={btnGhost()}
+                  className={btnGhost('w-full sm:w-auto')}
                   onClick={() => {
                     setPicked({})
                     setQuery('')
@@ -790,10 +795,15 @@ export function CustomCategoriesPage() {
                       value={query}
                       onChange={(e) => setQuery(e.target.value)}
                       placeholder="Ej: leche deslactosada"
+                      enterKeyHint="search"
                       autoFocus
                     />
                   </div>
-                  <button type="submit" className={btnPrimary('h-11')} disabled={searching}>
+                  <button
+                    type="submit"
+                    className={btnPrimary('h-11 w-full sm:w-auto')}
+                    disabled={searching}
+                  >
                     {searching ? (
                       <LoaderCircle className="size-4 animate-spin" />
                     ) : (

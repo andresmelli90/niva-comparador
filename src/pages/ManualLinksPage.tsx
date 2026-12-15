@@ -566,7 +566,7 @@ export function ManualLinksPage() {
         <>
           <div>
             <h1 className="font-display text-2xl font-bold tracking-tight text-ink sm:text-3xl">
-              Uniones manuales
+              Uniones
             </h1>
             <p className="mt-2 max-w-xl text-sm text-muted sm:text-base">
               Cuando el comparador no junta solo el mismo producto entre súpers, acá podés unirlos
@@ -660,10 +660,10 @@ export function ManualLinksPage() {
                 Precios según las sucursales guardadas en Comparar.
               </p>
             </div>
-            <div className="flex flex-wrap gap-2">
+            <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:flex-wrap">
               <button
                 type="button"
-                className={btnGhost()}
+                className={btnGhost('w-full sm:w-auto')}
                 disabled={pricesLoading || links.length === 0}
                 onClick={() => void loadUnionPrices(links)}
               >
@@ -674,7 +674,7 @@ export function ManualLinksPage() {
                 )}
                 Actualizar
               </button>
-              <button type="button" className={btnGhost()} onClick={goList}>
+              <button type="button" className={btnGhost('w-full sm:w-auto')} onClick={goList}>
                 <List className="size-4" />
                 Editar
               </button>

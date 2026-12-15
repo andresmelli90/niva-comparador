@@ -59,7 +59,13 @@
     font-synthesis: none;
     text-rendering: optimizeLegibility;
     -webkit-font-smoothing: antialiased;
+    /* Evita zoom raro en iOS al enfocar inputs <16px */
+    -webkit-text-size-adjust: 100%;
   }
   button, a { cursor: pointer; }
   button:disabled { cursor: not-allowed; }
+  /* Targets táctiles un poco más cómodos en mobile */
+  @media (max-width: 767px) {
+    input, select, textarea { font-size: 16px; }
+  }
 }
