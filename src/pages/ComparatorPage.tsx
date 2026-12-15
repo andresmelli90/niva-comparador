@@ -388,6 +388,7 @@ export function ComparatorPage() {
     vea: sharedBoot.sucursales.vea || storedSucursales.vea,
     coto: sharedBoot.sucursales.coto || storedSucursales.coto,
     carrefour: sharedBoot.sucursales.carrefour || storedSucursales.carrefour,
+    atomo: sharedBoot.sucursales.atomo || storedSucursales.atomo,
   }
   /** CP efectivo: sale de la sucursal elegida (ya no se pide al usuario). */
   const [postalCode, setPostalCode] = useState(sharedBoot.cp || readStoredCp())
@@ -418,11 +419,13 @@ export function ComparatorPage() {
   const [veaStores, setVeaStores] = useState<Sucursal[]>([])
   const [cotoStores, setCotoStores] = useState<Sucursal[]>([])
   const [carrefourStores, setCarrefourStores] = useState<Sucursal[]>([])
+  const [atomoStores, setAtomoStores] = useState<Sucursal[]>([])
   const [jumboSucursalId, setJumboSucursalId] = useState(initialSucursales.jumbo)
   const [changoSucursalId, setChangoSucursalId] = useState(initialSucursales.changomas)
   const [veaSucursalId, setVeaSucursalId] = useState(initialSucursales.vea)
   const [cotoSucursalId, setCotoSucursalId] = useState(initialSucursales.coto)
   const [carrefourSucursalId, setCarrefourSucursalId] = useState(initialSucursales.carrefour)
+  const [atomoSucursalId, setAtomoSucursalId] = useState(initialSucursales.atomo)
   const abortRef = useRef<AbortController | null>(null)
   const storesHydratedRef = useRef(false)
   const pendingShareQueryRef = useRef(initialQ)
@@ -435,11 +438,13 @@ export function ComparatorPage() {
   const veaSucursalIdRef = useRef(veaSucursalId)
   const cotoSucursalIdRef = useRef(cotoSucursalId)
   const carrefourSucursalIdRef = useRef(carrefourSucursalId)
+  const atomoSucursalIdRef = useRef(atomoSucursalId)
   const jumboStoresRef = useRef(jumboStores)
   const changoStoresRef = useRef(changoStores)
   const veaStoresRef = useRef(veaStores)
   const cotoStoresRef = useRef(cotoStores)
   const carrefourStoresRef = useRef(carrefourStores)
+  const atomoStoresRef = useRef(atomoStores)
   enrichPdpRef.current = enrichPdp
   limitRef.current = limit
   cpRef.current = postalCode
@@ -449,11 +454,13 @@ export function ComparatorPage() {
   veaSucursalIdRef.current = veaSucursalId
   cotoSucursalIdRef.current = cotoSucursalId
   carrefourSucursalIdRef.current = carrefourSucursalId
+  atomoSucursalIdRef.current = atomoSucursalId
   jumboStoresRef.current = jumboStores
   changoStoresRef.current = changoStores
   veaStoresRef.current = veaStores
   cotoStoresRef.current = cotoStores
   carrefourStoresRef.current = carrefourStores
+  atomoStoresRef.current = atomoStores
 
   const matched = useMemo(() => {
     const enabled = new Set(enabledStores)
@@ -499,6 +506,7 @@ export function ComparatorPage() {
     vea?: Sucursal
     coto?: Sucursal
     carrefour?: Sucursal
+    atomo?: Sucursal
   }> {
     setLoadingStores(true)
     try {
@@ -509,11 +517,13 @@ export function ComparatorPage() {
       setVeaStores(result.vea)
       setCotoStores(result.coto)
       setCarrefourStores(result.carrefour)
+      setAtomoStores(result.atomo)
       jumboStoresRef.current = result.jumbo
       changoStoresRef.current = result.changomas
       veaStoresRef.current = result.vea
       cotoStoresRef.current = result.coto
       carrefourStoresRef.current = result.carrefour
+      atomoStoresRef.current = result.atomo
 
       const nextJumboId = result.jumbo.some((s) => s.id === jumboSucursalIdRef.current)
         ? jumboSucursalIdRef.current
@@ -530,16 +540,21 @@ export function ComparatorPage() {
       const nextCarrefourId = result.carrefour.some((s) => s.id === carrefourSucursalIdRef.current)
         ? carrefourSucursalIdRef.current
         : result.carrefour[0]?.id || ''
+      const nextAtomoId = result.atomo.some((s) => s.id === atomoSucursalIdRef.current)
+        ? atomoSucursalIdRef.current
+        : result.atomo[0]?.id || ''
       setJumboSucursalId(nextJumboId)
       setChangoSucursalId(nextChangoId)
       setVeaSucursalId(nextVeaId)
       setCotoSucursalId(nextCotoId)
       setCarrefourSucursalId(nextCarrefourId)
+      setAtomoSucursalId(nextAtomoId)
       jumboSucursalIdRef.current = nextJumboId
       changoSucursalIdRef.current = nextChangoId
       veaSucursalIdRef.current = nextVeaId
       cotoSucursalIdRef.current = nextCotoId
       carrefourSucursalIdRef.current = nextCarrefourId
+      atomoSucursalIdRef.current = nextAtomoId
 
       if (result.error) {
         setWarnings((w) => [...w.filter((x) => !x.includes('sucursales')), result.error!])
@@ -551,6 +566,7 @@ export function ComparatorPage() {
         vea: result.vea.find((s) => s.id === nextVeaId),
         coto: result.coto.find((s) => s.id === nextCotoId),
         carrefour: result.carrefour.find((s) => s.id === nextCarrefourId),
+        atomo: result.atomo.find((s) => s.id === nextAtomoId),
       }
     } catch (err) {
       if (err instanceof DOMException && err.name === 'AbortError') return {}
@@ -576,6 +592,7 @@ export function ComparatorPage() {
         vea: veaSucursalIdRef.current,
         coto: cotoSucursalIdRef.current,
         carrefour: carrefourSucursalIdRef.current,
+        atomo: atomoSucursalIdRef.current,
       },
       limit: limitRef.current,
     }
@@ -635,6 +652,9 @@ export function ComparatorPage() {
     const carrefour = enabled.includes('carrefour')
       ? carrefourStoresRef.current.find((s) => s.id === carrefourSucursalIdRef.current)
       : undefined
+    const atomo = enabled.includes('atomo')
+      ? atomoStoresRef.current.find((s) => s.id === atomoSucursalIdRef.current)
+      : undefined
     writeStoredCp(cp)
     writeStoredSucursalIds({
       jumbo: jumboSucursalIdRef.current,
@@ -642,6 +662,7 @@ export function ComparatorPage() {
       vea: veaSucursalIdRef.current,
       coto: cotoSucursalIdRef.current,
       carrefour: carrefourSucursalIdRef.current,
+      atomo: atomoSucursalIdRef.current,
     })
     persistEnabledStores(enabled)
 
@@ -655,6 +676,7 @@ export function ComparatorPage() {
       veaSeller: vea?.sellerIds[0],
       cotoStore: coto?.sellerIds[0],
       carrefourSeller: carrefour?.sellerIds[0],
+      atomoStore: atomo?.sellerIds[0],
       jumboGeo: jumbo?.geoCoordinates,
       veaGeo: vea?.geoCoordinates,
     })
@@ -668,13 +690,15 @@ export function ComparatorPage() {
       enabled.includes('vea') ? vea : null,
       enabled.includes('coto') ? coto : null,
       enabled.includes('carrefour') ? carrefour : null,
+      enabled.includes('atomo') ? atomo : null,
     ].filter((s) => s !== null)
     const anyMissing =
       (enabled.includes('jumbo') && !jumbo) ||
       (enabled.includes('changomas') && !chango) ||
       (enabled.includes('vea') && !vea) ||
       (enabled.includes('coto') && !coto) ||
-      (enabled.includes('carrefour') && !carrefour)
+      (enabled.includes('carrefour') && !carrefour) ||
+      (enabled.includes('atomo') && !atomo)
     if (selected.length === 0 && enabled.length > 0) {
       warn.push('Sin sucursal: precios públicos (pueden diferir de tu retiro en tienda).')
     } else if (anyMissing) {
@@ -692,6 +716,9 @@ export function ComparatorPage() {
       }
       if (enabled.includes('carrefour') && !carrefour) {
         warn.push('Sin sucursal Carrefour: se usa precio de catálogo nacional.')
+      }
+      if (enabled.includes('atomo') && !atomo) {
+        warn.push('Sin canal Átomo: se usa catálogo online.')
       }
     }
 
@@ -749,6 +776,7 @@ export function ComparatorPage() {
           vea: vea?.postalCode || cp,
           coto: coto?.postalCode || cp,
           carrefour: carrefour?.postalCode || cp,
+          atomo: atomo?.postalCode || cp,
         },
         sellersByStore: {
           jumbo: jumbo?.sellerIds,
@@ -756,6 +784,7 @@ export function ComparatorPage() {
           vea: vea?.sellerIds,
           coto: coto?.sellerIds,
           carrefour: carrefour?.sellerIds,
+          atomo: atomo?.sellerIds,
         },
         geoByStore: {
           jumbo: jumbo?.geoCoordinates,
@@ -889,9 +918,9 @@ export function ComparatorPage() {
       <div>
         <h1 className="font-display text-3xl font-bold tracking-tight sm:text-4xl">Comparar precios</h1>
         <p className="mt-2 max-w-2xl text-sm text-muted sm:text-base">
-          Jumbo, Chango Más, Vea, Coto y Carrefour por sucursal. Filtrá el local en cada combo. Si un
-          producto quedó separado, usá <span className="font-semibold text-ink">Unir</span> o gestioná
-          todo en{' '}
+          Jumbo, Chango Más, Vea, Coto, Carrefour y Átomo. Filtrá el local en cada combo (Átomo es
+          catálogo online). Si un producto quedó separado, usá{' '}
+          <span className="font-semibold text-ink">Unir</span> o gestioná todo en{' '}
           <Link
             to="/app/uniones"
             className="font-semibold text-brand-dark underline-offset-2 hover:underline"
@@ -1071,6 +1100,22 @@ export function ComparatorPage() {
                 applySucursalCp(carrefourStores.find((s) => s.id === id))
               }}
             />
+          </div>
+          <div className={!enabledStores.includes('atomo') ? 'opacity-45' : undefined}>
+            <SucursalCombobox
+              label="Átomo"
+              stores={atomoStores}
+              value={atomoSucursalId}
+              loading={loadingStores}
+              disabled={!enabledStores.includes('atomo')}
+              emptyHint="Átomo Online"
+              onChange={(id) => {
+                setAtomoSucursalId(id)
+                atomoSucursalIdRef.current = id
+                applySucursalCp(atomoStores.find((s) => s.id === id))
+              }}
+            />
+            <p className="mt-1 text-xs text-muted">Catálogo online (cobertura Mendoza / Cuyo)</p>
           </div>
         </div>
 

@@ -10,6 +10,7 @@ export type StoredSucursalIds = {
   vea: string
   coto: string
   carrefour: string
+  atomo: string
 }
 
 export function readStoredCp(): string {
@@ -31,7 +32,7 @@ export function writeStoredCp(cp: string) {
 export function readStoredSucursalIds(): StoredSucursalIds {
   try {
     const raw = localStorage.getItem(SUCURSAL_STORAGE_KEY)
-    if (!raw) return { jumbo: '', changomas: '', vea: '', coto: '', carrefour: '' }
+    if (!raw) return { jumbo: '', changomas: '', vea: '', coto: '', carrefour: '', atomo: '' }
     const parsed = JSON.parse(raw) as Partial<StoredSucursalIds>
     return {
       jumbo: parsed.jumbo || '',
@@ -39,9 +40,10 @@ export function readStoredSucursalIds(): StoredSucursalIds {
       vea: parsed.vea || '',
       coto: parsed.coto || '',
       carrefour: parsed.carrefour || '',
+      atomo: parsed.atomo || '',
     }
   } catch {
-    return { jumbo: '', changomas: '', vea: '', coto: '', carrefour: '' }
+    return { jumbo: '', changomas: '', vea: '', coto: '', carrefour: '', atomo: '' }
   }
 }
 

@@ -114,6 +114,14 @@ export async function fetchStoreOffers(opts: FetchOffersOptions): Promise<{
     }
   }
 
+  if (opts.storeId === 'atomo') {
+    return {
+      items: [],
+      totalHint: 0,
+      note: 'Átomo aún no tiene listado de ofertas en Niva (solo comparación por búsqueda).',
+    }
+  }
+
   const items = await fetchVtexOffers(opts)
   return {
     items,

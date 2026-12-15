@@ -11,7 +11,11 @@
       "destination": "/api/coto-proxy?path=:path*"
     },
     {
-      "source": "/((?!assets/|favicon.svg|icons.svg|vtex/|coto/|api/).*)",
+      "source": "/atomo/:path*",
+      "destination": "/api/atomo-proxy?path=:path*"
+    },
+    {
+      "source": "/((?!assets/|favicon.svg|icons.svg|vtex/|coto/|atomo/|api/).*)",
       "destination": "/index.html"
     }
   ],
@@ -26,6 +30,10 @@
     },
     {
       "source": "/coto/(.*)",
+      "headers": [{ "key": "Cache-Control", "value": "no-store" }]
+    },
+    {
+      "source": "/atomo/(.*)",
       "headers": [{ "key": "Cache-Control", "value": "no-store" }]
     },
     {

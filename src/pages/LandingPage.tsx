@@ -22,7 +22,7 @@ export function LandingPage() {
             Compará precios reales, con promo incluida.
           </h1>
           <p className="mt-3 max-w-xl text-base text-cream/80 sm:text-lg">
-            {APP_TAGLINE}. Compará Jumbo, Chango Más, Vea, Coto y Carrefour: lista vs. efectivo (2x1, 3x2, 2da al
+            {APP_TAGLINE}. Compará Jumbo, Chango Más, Vea, Coto, Carrefour y Átomo: lista vs. efectivo (2x1, 3x2, 2da al
             50%) y exportá a CSV — con la experiencia clara de {BRAND_FAMILY_MARK}.
           </p>
           <div className="mt-8 flex flex-wrap gap-3">
@@ -44,7 +44,7 @@ export function LandingPage() {
           {[
             {
               title: 'Buscá el producto',
-              body: 'Escribí marca o nombre. Traemos resultados de Jumbo, Chango Más, Vea, Coto y Carrefour con SKU, EAN y link.',
+              body: 'Escribí marca o nombre. Traemos resultados de Jumbo, Chango Más, Vea, Coto, Carrefour y Átomo con SKU, EAN y link.',
             },
             {
               title: 'Vemos la promo del producto',

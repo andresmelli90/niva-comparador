@@ -110,6 +110,20 @@ const COTO_STORES: Sucursal[] = [
   },
 ]
 
+/** Átomo: catálogo online único (sin precio por sucursal). */
+const ATOMO_STORES: Sucursal[] = [
+  {
+    id: 'atomo-online',
+    storeId: 'atomo',
+    nombre: 'Átomo Online',
+    sellerIds: ['online'],
+    postalCode: '5500',
+    city: 'Mendoza',
+    address: 'Entrega / retiro según cobertura Átomo',
+    geoCoordinates: '-32.8895,-68.8458',
+  },
+]
+
 function normalizeCp(cp?: string | null): string {
   return String(cp || '')
     .replace(/\D/g, '')
@@ -512,6 +526,7 @@ export async function listSucursales(
 ): Promise<Sucursal[]> {
   // postalCode opcional: solo ordena Jumbo/Vea por cercanía si viene.
   if (storeId === 'coto') return listCotoSucursales()
+  if (storeId === 'atomo') return [...ATOMO_STORES]
   if (storeId === 'changomas') return listChangoSucursales(opts.signal)
   if (storeId === 'carrefour') return listCarrefourSucursales(opts.signal)
   if (storeId === 'vea') return listCencosudSucursales('vea', opts.postalCode, opts.signal)
@@ -527,17 +542,19 @@ export async function listAllSucursales(opts: {
   vea: Sucursal[]
   coto: Sucursal[]
   carrefour: Sucursal[]
+  atomo: Sucursal[]
   error?: string
 }> {
   try {
-    const [jumbo, changomas, vea, coto, carrefour] = await Promise.all([
+    const [jumbo, changomas, vea, coto, carrefour, atomo] = await Promise.all([
       listSucursales('jumbo', opts),
       listSucursales('changomas', opts).catch(() => [] as Sucursal[]),
       listSucursales('vea', opts).catch(() => [] as Sucursal[]),
       listSucursales('coto', opts).catch(() => [] as Sucursal[]),
       listSucursales('carrefour', opts).catch(() => [] as Sucursal[]),
+      listSucursales('atomo', opts).catch(() => [] as Sucursal[]),
     ])
-    return { jumbo, changomas, vea, coto, carrefour }
+    return { jumbo, changomas, vea, coto, carrefour, atomo }
   } catch (err) {
     return {
       jumbo: [...JUMBO_FALLBACK],
@@ -545,6 +562,7 @@ export async function listAllSucursales(opts: {
       vea: [...VEA_FALLBACK],
       coto: [...COTO_STORES],
       carrefour: [],
+      atomo: [...ATOMO_STORES],
       error: err instanceof Error ? err.message : 'No se pudieron cargar sucursales',
     }
   }

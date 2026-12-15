@@ -2,10 +2,10 @@ import { resolveNivaCategory, type NivaCategoryId } from './categories'
 
 export type { NivaCategoryId }
 
-export type StoreId = 'jumbo' | 'changomas' | 'vea' | 'coto' | 'carrefour'
+export type StoreId = 'jumbo' | 'changomas' | 'vea' | 'coto' | 'carrefour' | 'atomo'
 
 /** Orden fijo de tiendas en UI / matching / CSV. */
-export const STORE_IDS: StoreId[] = ['jumbo', 'changomas', 'vea', 'coto', 'carrefour']
+export const STORE_IDS: StoreId[] = ['jumbo', 'changomas', 'vea', 'coto', 'carrefour', 'atomo']
 
 export type StoreConfig = {
   id: StoreId
@@ -47,6 +47,13 @@ export const STORES: Record<StoreId, StoreConfig> = {
     nombre: 'Carrefour',
     publicBase: 'https://www.carrefour.com.ar',
     proxyBase: '/vtex/carrefour',
+  },
+  atomo: {
+    id: 'atomo',
+    nombre: 'Átomo',
+    publicBase: 'https://atomoconviene.com/atomo-ecommerce',
+    // PrestaShop / AmbJoliSearch vía /atomo (no VTEX)
+    proxyBase: '/atomo',
   },
 }
 
@@ -781,6 +788,16 @@ export async function searchStoreProducts(opts: SearchStoreOptions): Promise<Sto
     return searchCotoProducts({
       query,
       storeCode: sellerIds[0] || null,
+      limit,
+      signal: opts.signal,
+    })
+  }
+
+  // Átomo Online: PrestaShop / AmbJoliSearch (catálogo online único).
+  if (store.id === 'atomo') {
+    const { searchAtomoProducts } = await import('./atomo')
+    return searchAtomoProducts({
+      query,
       limit,
       signal: opts.signal,
     })

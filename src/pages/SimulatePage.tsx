@@ -50,6 +50,7 @@ export function SimulatePage() {
   const [vea, setVea] = useState<Sucursal | undefined>()
   const [coto, setCoto] = useState<Sucursal | undefined>()
   const [carrefour, setCarrefour] = useState<Sucursal | undefined>()
+  const [atomo, setAtomo] = useState<Sucursal | undefined>()
   const abortRef = useRef<AbortController | null>(null)
 
   useEffect(() => subscribeCart(() => setLines(loadCart())), [])
@@ -66,6 +67,7 @@ export function SimulatePage() {
         setVea(r.vea.find((s) => s.id === stored.vea) || r.vea[0])
         setCoto(r.coto.find((s) => s.id === stored.coto) || r.coto[0])
         setCarrefour(r.carrefour.find((s) => s.id === stored.carrefour) || r.carrefour[0])
+        setAtomo(r.atomo.find((s) => s.id === stored.atomo) || r.atomo[0])
       })
       .finally(() => {
         if (!ac.signal.aborted) setLoadingStores(false)
@@ -106,6 +108,7 @@ export function SimulatePage() {
           vea: vea?.postalCode || cp,
           coto: coto?.postalCode || cp,
           carrefour: carrefour?.postalCode || cp,
+          atomo: atomo?.postalCode || cp,
         },
         sellersByStore: {
           jumbo: jumbo?.sellerIds,
@@ -113,6 +116,7 @@ export function SimulatePage() {
           vea: vea?.sellerIds,
           coto: coto?.sellerIds,
           carrefour: carrefour?.sellerIds,
+          atomo: atomo?.sellerIds,
         },
         geoByStore: {
           jumbo: jumbo?.geoCoordinates,

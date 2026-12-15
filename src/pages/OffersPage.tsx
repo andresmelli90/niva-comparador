@@ -121,6 +121,7 @@ export function OffersPage() {
           vea: r.vea.find((s) => s.id === stored.vea) || r.vea[0],
           coto: r.coto.find((s) => s.id === stored.coto) || r.coto[0],
           carrefour: r.carrefour.find((s) => s.id === stored.carrefour) || r.carrefour[0],
+          atomo: r.atomo.find((s) => s.id === stored.atomo) || r.atomo[0],
         })
       })
       .finally(() => {

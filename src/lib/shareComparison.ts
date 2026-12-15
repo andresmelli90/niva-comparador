@@ -38,11 +38,13 @@ export function parseComparisonSearchParams(sp: URLSearchParams): {
   const vea = (sp.get('vea') || '').trim()
   const coto = (sp.get('coto') || '').trim()
   const carrefour = (sp.get('carrefour') || '').trim()
+  const atomo = (sp.get('atomo') || '').trim()
   if (jumbo) sucursales.jumbo = jumbo
   if (changomas) sucursales.changomas = changomas
   if (vea) sucursales.vea = vea
   if (coto) sucursales.coto = coto
   if (carrefour) sucursales.carrefour = carrefour
+  if (atomo) sucursales.atomo = atomo
 
   const limitN = Number(sp.get('limit') || '')
   const limit = Number.isFinite(limitN) && limitN > 0 ? Math.min(Math.round(limitN), 50) : null
@@ -69,6 +71,7 @@ export function buildComparisonSearchParams(state: ComparisonShareState): URLSea
   if (state.sucursales.vea) sp.set('vea', state.sucursales.vea)
   if (state.sucursales.coto) sp.set('coto', state.sucursales.coto)
   if (state.sucursales.carrefour) sp.set('carrefour', state.sucursales.carrefour)
+  if (state.sucursales.atomo) sp.set('atomo', state.sucursales.atomo)
 
   if (state.limit && state.limit !== 12) sp.set('limit', String(state.limit))
 

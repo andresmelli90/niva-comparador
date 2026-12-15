@@ -261,6 +261,7 @@ export function ManualLinksPage() {
         vea: r.vea.find((s) => s.id === stored.vea) || r.vea[0],
         coto: r.coto.find((s) => s.id === stored.coto) || r.coto[0],
         carrefour: r.carrefour.find((s) => s.id === stored.carrefour) || r.carrefour[0],
+        atomo: r.atomo.find((s) => s.id === stored.atomo) || r.atomo[0],
       })
     })
     return () => ac.abort()
@@ -465,6 +466,7 @@ export function ManualLinksPage() {
     const vea = sucursales.vea
     const coto = sucursales.coto
     const carrefour = sucursales.carrefour
+    const atomo = sucursales.atomo
     const cp = readStoredCp()
 
     abortRef.current?.abort()
@@ -487,6 +489,7 @@ export function ManualLinksPage() {
           vea: vea?.postalCode || cp,
           coto: coto?.postalCode || cp,
           carrefour: carrefour?.postalCode || cp,
+          atomo: atomo?.postalCode || cp,
         },
         sellersByStore: {
           jumbo: jumbo?.sellerIds,
@@ -494,6 +497,7 @@ export function ManualLinksPage() {
           vea: vea?.sellerIds,
           coto: coto?.sellerIds,
           carrefour: carrefour?.sellerIds,
+          atomo: atomo?.sellerIds,
         },
         geoByStore: {
           jumbo: jumbo?.geoCoordinates,
